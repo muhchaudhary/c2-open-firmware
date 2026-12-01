@@ -21,7 +21,8 @@ at your own risk.
   USB.
 - **DS4 mode**: a DualShock 4 over Bluetooth and USB, for PCs
   ([`docs/ds4.md`](docs/ds4.md); not a PS4 console, which needs Sony's
-  authentication chip). Not tested on hardware yet.
+  authentication chip). Tested on Linux over Bluetooth, USB and the
+  receiver, and on Windows 10 through the receiver.
 - **Switch mode**: a Switch Pro Controller over Bluetooth and USB, for the
   Switch itself and PCs ([`docs/switch.md`](docs/switch.md); no chip
   needed). Tested on Linux over Bluetooth, USB and the receiver; not yet on

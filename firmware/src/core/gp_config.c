@@ -44,7 +44,7 @@ enum { CFG_AFTER_NONE, CFG_AFTER_RESTART, CFG_AFTER_BOOTLOADER };
 static u8 cfg_after;                    /* what to do once the reply is out (gp_config_poll) */
 static u8 *cfg_restart_ptr;             /* a restart setting's new value, applied just before the restart */
 static u16 cfg_restart_val;
-static u16 cfg_after_ms;
+static u32 cfg_after_t0;               /* gp_ms() of the reply */
 
 static void cfg_take(const u8 *c, int size, u8 serial)
 {
@@ -229,8 +229,8 @@ void gp_config_poll(void)
         /* The reply goes out first (the tick sends it within a few ms; the
          * restart waits 300 ms after so a retried one and the log make it
          * too, and 1.5 s at most). */
-        cfg_after_ms += GP_POLL_MS;
-        if ((!cfg_rep_ready && cfg_after_ms >= 300) || cfg_after_ms >= 1500) {   /* the reply out, or given up on */
+        u32 ms = gp_ms() - cfg_after_t0;
+        if ((!cfg_rep_ready && ms >= 300) || ms >= 1500) {   /* the reply out, or given up on */
             u8 what = cfg_after;
             cfg_after = CFG_AFTER_NONE;
             if (cfg_restart_ptr) {
@@ -266,7 +266,7 @@ void gp_config_poll(void)
     cfg_rep[1] = q[1];                                   /* seq: the client matches replies by it */
     cfg_rep[2] = q[2];
     cfg_rep[3] = cfg_answer(q, len, cfg_rep + 4);
-    cfg_after_ms = 0;
+    cfg_after_t0 = gp_ms();
     if (serial) {
         gp_log_cfg_reply(cfg_rep, SINPUT_REPORT_LEN);    /* the log port: out now, not by the tick */
     } else {

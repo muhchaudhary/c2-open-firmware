@@ -26,8 +26,11 @@ then features by value for effort (3–5), then housekeeping (6).
   the stall detector and the early features window (`gp_core.c`). Fix: a
   start time from `jiffies_msec()` and a compare. `GP_TICK_MS` stays only as
   the nominal rate reported to hosts.
-  Not in scope: the poll (`GP_POLL_MS`, a `sys_timer`) counters. Check with
-  one log line whether the poll drifts; convert those too if it does.
+  The poll's (`GP_POLL_MS`, a `sys_timer`) counters followed (2026-12-01):
+  holds (power, mode, link, pairing), idle-off, the USB hand-over, the
+  settings save delay, the config restart, the Bluetooth retries and the
+  LED timers all by `gp_ms()` now; `GP_POLL_MS` is only the timer's
+  period.
 - [x] **1.2 Gyro bias learning eats slow turns.** (Done 2026-11-17:
   1.5 s resting window with the accelerometer steady,
   new bias near the current one or repeated 6 s; tested on the pad.) `gp_motion.c` learns a bias
@@ -58,7 +61,7 @@ then features by value for effort (3–5), then housekeeping (6).
   `hall_trigger.c`, `gp_link.c`, the SInput / XInput encoders and the
   settings table don't need hardware. Build them on the PC with a small
   `typedef.h` / `jiffies_msec` / `adc_get_value` shim (`firmware/test/`),
-  one `make test`. The time-based counters (1.1) get tests with a fake
+  one `make -C firmware/test`. The time-based counters (1.1) get tests with a fake
   clock.
 - [x] **2.2 CI.** (Done 2026-11-17: `.github/workflows/host-tests.yml`, gcc and
   clang, every push and PR.) GitHub Actions running 2.1.

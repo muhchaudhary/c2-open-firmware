@@ -90,10 +90,14 @@ static void save_after_delay_and_round_trip(void)
     gp_settings.link = GP_LINK_RECEIVER;
     gp_settings_changed();
     u8 r[2 + sizeof(struct gp_settings)];
-    for (int ms = GP_POLL_MS; ms < 2000; ms += GP_POLL_MS) {
+    u32 t0 = fake_ms;
+    for (fake_ms = t0; fake_ms - t0 < 2000; fake_ms += GP_POLL_MS) {
         gp_settings_poll();
     }
-    CHECK_EQ(gp_store_read(GP_STORE_SETTINGS, r, sizeof(r)), -1);  /* not before 2 s */
+    fake_ms = t0 + 1999;
+    gp_settings_poll();
+    CHECK_EQ(gp_store_read(GP_STORE_SETTINGS, r, sizeof(r)), -1);  /* not before 2 s, by the clock */
+    fake_ms = t0 + 2000;
     gp_settings_poll();
     CHECK_EQ(gp_store_read(GP_STORE_SETTINGS, r, sizeof(r)), sizeof(r));
     gp_settings_poll();                                  /* nothing changed since: no second write */

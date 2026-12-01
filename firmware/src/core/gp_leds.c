@@ -12,7 +12,8 @@ enum { PER_LED_OFF, PER_LED_BUT_PLAYERS, PER_LED_ALL };   /* the host's per-LED 
 static u8 gp_per_led_on;
 static u8 gp_link_rgb[3] = {0, 0, 16};  /* lit player LEDs: the link (Bluetooth blue, USB white, receiver purple) */
 #define PROFILE_SHOW_MS     1000
-static volatile u16 gp_prof_ms;         /* showing the profile number (purple, the profile's LED) */
+static volatile u8 gp_prof_on;
+static volatile u32 gp_prof_t0;         /* showing the profile number (purple, the profile's LED) */
 static u8 gp_searching;                 /* receiver link, not connected: all player LEDs purple */
 static const u8 gp_receiver_rgb[3] = {10, 0, 16};
 
@@ -22,17 +23,36 @@ static const u8 gp_receiver_rgb[3] = {10, 0, 16};
 #define LOWBAT_ON_MS        300
 static u8 gp_lowbat_rgb[3] = {40, 0, 0};
 static u8 gp_lowbat, gp_lowbat_lit;
-static u16 gp_lowbat_t;
+static u32 gp_lowbat_t0;               /* gp_ms() when low started: the flash's phase */
+
+/* Powering off: dark until charging takes the LEDs (gp_leds_release). The
+ * host's LED commands still came while Home was held and the link closed,
+ * and lit the LEDs again for a moment between dark and off. */
+static volatile u8 gp_leds_held;
 
 void gp_leds_send(void)
 {
+    if (gp_leds_held) {
+        return;
+    }
     gp_board_led_send((const u8 (*)[3])gp_led_rgb, gp_board_info.leds.count);
 }
 
 void gp_leds_dark(void)
 {
     memset(gp_led_rgb, 0, sizeof(gp_led_rgb));
-    gp_leds_send();
+    gp_board_led_send((const u8 (*)[3])gp_led_rgb, gp_board_info.leds.count);   /* held or not */
+}
+
+void gp_leds_hold_dark(void)
+{
+    gp_leds_held = 1;
+    gp_leds_dark();
+}
+
+void gp_leds_release(void)
+{
+    gp_leds_held = 0;
 }
 
 /* Player LED k (0..3) lit for player numbers above k; -1 if the slot isn't one. */
@@ -65,7 +85,7 @@ void gp_leds_update(void)
         if (k >= 0 && gp_searching) {
             c = gp_receiver_rgb;                         /* receiver link, not connected */
         }
-        if (k >= 0 && gp_prof_ms) {
+        if (k >= 0 && gp_prof_on) {
             c = k == gp_settings.profile ? prof_rgb : off;   /* the profile number, for a moment */
         }
         if (i == gp_board_info.leds.home && gp_lowbat_lit) {
@@ -80,10 +100,10 @@ void gp_leds_low_battery(int low, int connected)
 {
     u8 lit = 0;
     if (low) {
-        gp_lowbat_t = gp_lowbat_t + GP_POLL_MS < LOWBAT_PERIOD_MS ? gp_lowbat_t + GP_POLL_MS : 0;
-        lit = gp_lowbat_t < LOWBAT_ON_MS;
-    } else {
-        gp_lowbat_t = 0;
+        if (!gp_lowbat) {
+            gp_lowbat_t0 = gp_ms();
+        }
+        lit = (gp_ms() - gp_lowbat_t0) % LOWBAT_PERIOD_MS < LOWBAT_ON_MS;
     }
     gp_lowbat = low;
     if (lit != gp_lowbat_lit) {
@@ -109,13 +129,15 @@ void gp_leds_set_searching(int on)
 
 void gp_leds_show_profile(void)
 {
-    gp_prof_ms = PROFILE_SHOW_MS;
+    gp_prof_t0 = gp_ms();                                /* before the flag: the poll reads the flag first */
+    gp_prof_on = 1;
     gp_leds_update();
 }
 
 void gp_leds_poll(void)
 {
-    if (gp_prof_ms && (gp_prof_ms = gp_prof_ms > GP_POLL_MS ? gp_prof_ms - GP_POLL_MS : 0) == 0) {
+    if (gp_prof_on && gp_ms() - gp_prof_t0 >= PROFILE_SHOW_MS) {
+        gp_prof_on = 0;
         gp_leds_update();                                /* back to the player number */
     }
 }
@@ -168,14 +190,12 @@ void gp_leds_set_mode_colour(const u8 *rgb)
 
 void gp_leds_home_anim(int pairing)
 {
-    static u16 t;
-    u32 level;
-    t += GP_POLL_MS;
+    u32 level, t;
     if (pairing) {
-        t %= FLASH_MS;
+        t = gp_ms() % FLASH_MS;                          /* the phase by the clock */
         level = t < FLASH_MS / 2 ? HOME_PEAK : 0;
     } else {
-        t %= BREATH_MS;
+        t = gp_ms() % BREATH_MS;
         u32 x = t < BREATH_MS / 2 ? t : BREATH_MS - t;  /* 0 .. half, triangle */
         level = HOME_PEAK * x * x / ((BREATH_MS / 2) * (BREATH_MS / 2));   /* squared: looks even */
     }
