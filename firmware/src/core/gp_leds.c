@@ -25,15 +25,34 @@ static u8 gp_lowbat_rgb[3] = {40, 0, 0};
 static u8 gp_lowbat, gp_lowbat_lit;
 static u32 gp_lowbat_t0;               /* gp_ms() when low started: the flash's phase */
 
+/* Powering off: dark until charging takes the LEDs (gp_leds_release). The
+ * host's LED commands still came while Home was held and the link closed,
+ * and lit the LEDs again for a moment between dark and off. */
+static volatile u8 gp_leds_held;
+
 void gp_leds_send(void)
 {
+    if (gp_leds_held) {
+        return;
+    }
     gp_board_led_send((const u8 (*)[3])gp_led_rgb, gp_board_info.leds.count);
 }
 
 void gp_leds_dark(void)
 {
     memset(gp_led_rgb, 0, sizeof(gp_led_rgb));
-    gp_leds_send();
+    gp_board_led_send((const u8 (*)[3])gp_led_rgb, gp_board_info.leds.count);   /* held or not */
+}
+
+void gp_leds_hold_dark(void)
+{
+    gp_leds_held = 1;
+    gp_leds_dark();
+}
+
+void gp_leds_release(void)
+{
+    gp_leds_held = 0;
 }
 
 /* Player LED k (0..3) lit for player numbers above k; -1 if the slot isn't one. */

@@ -155,6 +155,7 @@ void gp_charging_start(void)
     gp_keep_awake = 1;
     /* The power-off path and the USB wake had the LED supply off, and the
      * LEDs stayed dark while the frames went out (2026-11-13, debug log). */
+    gp_leds_release();                                   /* powering off held them dark */
     gp_board_led_power(1);
     /* Home (the chain's first LED) flashed white for a moment before the
      * animation (2026-11-12): the chain comes up from off with no frame

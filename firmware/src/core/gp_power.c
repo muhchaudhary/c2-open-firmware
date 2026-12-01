@@ -57,7 +57,7 @@ void gp_power_off(const char *why)
     gp_core_tick_stop();                                 /* no more reports, IMU or UART work */
     gp_rumble_stop();
     gp_settings_flush();
-    gp_leds_dark();
+    gp_leds_hold_dark();                                 /* no host LED command lights them again */
     gp_board_power_down();                               /* LED and stick chip power off */
     /* Close the link first (stock: "sleep disconnect bt"). The SDK's soft-off
      * only stops scanning: the host kept the old link until its supervision
@@ -174,7 +174,7 @@ void gp_power_poll(u8 connected, u8 wired)
         }
         if (now - home_t0 >= GP_HOME_OFF_MS && !gp_off_on_release) {
             gp_off_on_release = 1;
-            gp_leds_dark();
+            gp_leds_hold_dark();                         /* off on release: the host's LED commands no more */
         }
     } else {
         home_down = 0;
