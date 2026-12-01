@@ -128,7 +128,8 @@ static const struct stick_axis_cfg c2_stick_cfg_old = {
     .span0 = 10000, .margin = 753, .lo = 1000, .hi = 31767, .still = 300, .recentre = 400,
     .avg = 6,
 };
-static volatile u8 c2_filter_req;                        /* 1 new, 2 old: from the log task */
+enum { C2_FILTER_NONE, C2_FILTER_NEW, C2_FILTER_OLD };
+static volatile u8 c2_filter_req;                        /* from the log task */
 static struct stick_axis c2_axes[4];
 
 static void c2_sticks_init(void)
@@ -193,8 +194,8 @@ static u16 c2_chip_centre(int i)
 static void c2_probe_tick(void)
 {
     if (c2_filter_req) {
-        int old = c2_filter_req == 2;
-        c2_filter_req = 0;
+        int old = c2_filter_req == C2_FILTER_OLD;
+        c2_filter_req = C2_FILTER_NONE;
         hjc_stick_mean(!old);
         for (int i = 0; i < 4; i++) {
             c2_axes[i].cfg = old ? &c2_stick_cfg_old : &c2_stick_cfg;
@@ -379,18 +380,20 @@ const struct hw_iic_config hw_iic_cfg[] = {
 #define C2_SCAN_PER_TICK    8
 static volatile u8 c2_scan_req;
 static u8 c2_scan_ready;                                 /* the bus is set up (gp_board_start; not in charging mode) */
-static u8 c2_scan_boot;                                  /* the first scan: 1 to come, 2 connected since ... */
-static u32 c2_scan_boot_t0;                              /* ... this (the first tick), 0 done */
+/* The first scan, 2 s after the first tick: DUE (gp_board_start) -> WAITING -> DONE. */
+enum { C2_SCAN_BOOT_DONE, C2_SCAN_BOOT_DUE, C2_SCAN_BOOT_WAITING };
+static u8 c2_scan_boot;
+static u32 c2_scan_boot_t0;                              /* WAITING since (the first tick) */
 static u8 c2_scan_addr;                                  /* 7-bit; 0 = not scanning */
 static u8 c2_scan_found[16], c2_scan_n;
 
 static void c2_scan_tick(void)
 {
-    if (c2_scan_boot == 1) {
-        c2_scan_boot = 2;
+    if (c2_scan_boot == C2_SCAN_BOOT_DUE) {
+        c2_scan_boot = C2_SCAN_BOOT_WAITING;
         c2_scan_boot_t0 = gp_ms();
-    } else if (c2_scan_boot == 2 && gp_ms() - c2_scan_boot_t0 >= 2000) {
-        c2_scan_boot = 0;
+    } else if (c2_scan_boot == C2_SCAN_BOOT_WAITING && gp_ms() - c2_scan_boot_t0 >= 2000) {
+        c2_scan_boot = C2_SCAN_BOOT_DONE;
         c2_scan_req = 1;
     }
     if (!c2_scan_addr) {
@@ -616,7 +619,7 @@ int gp_log_board_command(const char *cmd)
         return 1;
     }
     if (!strcmp(cmd, "stickfilter new") || !strcmp(cmd, "stickfilter old")) {
-        c2_filter_req = cmd[12] == 'o' ? 2 : 1;
+        c2_filter_req = cmd[12] == 'o' ? C2_FILTER_OLD : C2_FILTER_NEW;
         return 1;
     }
     if (!strcmp(cmd, "i2c")) {
@@ -709,7 +712,7 @@ void gp_board_start(void)
     c2_battery_init();
     qmi8658_init(C2_IMU_ADDR);
     c2_scan_ready = 1;
-    c2_scan_boot = 1;
+    c2_scan_boot = C2_SCAN_BOOT_DUE;
     c2_sticks_init();
 }
 

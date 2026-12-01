@@ -22,7 +22,8 @@ static const u8 qmi_init_seq[][2] = {
     { 0x0B, 0x01 }, { 0x0A, 0x12 }, { 0x0A, 0x00 }, { 0x08, 0x83 },
 };
 static u8 qmi_addr;
-static u8 qmi_state;                    /* 0 off, 1 reset sent, 2 running, 3 not found */
+enum { QMI_OFF, QMI_RESETTING, QMI_RUNNING, QMI_ABSENT };   /* OFF -> RESETTING -> RUNNING or ABSENT */
+static u8 qmi_state;
 static u32 qmi_reset_t0;                /* the soft reset was sent */
 static u8 qmi_whoami;
 u32 qmi8658_ff, qmi8658_glitches;
@@ -37,11 +38,11 @@ void qmi8658_init(u8 addr)
 {
     qmi_addr = addr;
     if (jl_iic_init()) {
-        qmi_state = 3;
+        qmi_state = QMI_ABSENT;
         return;
     }
     jl_iic_write(qmi_addr, 0x60, 0xB0);                  /* soft reset; configure after it */
-    qmi_state = 1;
+    qmi_state = QMI_RESETTING;
     qmi_reset_t0 = gp_ms();
 }
 
@@ -78,7 +79,7 @@ static int qmi_jumps(const s16 *a, const s16 *b)
 
 int qmi8658_poll(s16 r[6])
 {
-    if (qmi_state == 1) {
+    if (qmi_state == QMI_RESETTING) {
         if (gp_ms() - qmi_reset_t0 < 50) {
             return 0;                                    /* the reset takes its time */
         }
@@ -87,10 +88,10 @@ int qmi8658_poll(s16 r[6])
         for (int i = 0; ok && i < ARRAY_SIZE(qmi_init_seq); i++) {
             ok = jl_iic_write(qmi_addr, qmi_init_seq[i][0], qmi_init_seq[i][1]);
         }
-        qmi_state = ok ? 2 : 3;
+        qmi_state = ok ? QMI_RUNNING : QMI_ABSENT;
         return 0;
     }
-    if (qmi_state != 2) {
+    if (qmi_state != QMI_RUNNING) {
         return 0;
     }
     u8 st, d[12];

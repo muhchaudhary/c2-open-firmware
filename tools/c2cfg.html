@@ -236,6 +236,8 @@ const BUTTON_LABEL = { a: 'A', b: 'B', x: 'X', y: 'Y', up: 'D-pad up', down: 'D-
 const MODES = { 0: 'Steam (SInput)', 1: 'Xbox', 2: 'DS4 (DualShock 4)', 3: 'Switch (Pro Controller)' };
 const PLUG = { 2: 'charging', 3: 'full', 4: 'on battery' };
 const CAL_PARTS = { 1: 'sticks', 2: 'triggers', 4: 'gyro' };
+/* CAL_STATUS byte 0, as firmware/src/core/gp_cal.h GP_CAL_*: IDLE -> REST -> RANGE (or DONE: gyro alone) -> DONE. */
+const CAL = { IDLE: 0, REST: 1, RANGE: 2, DONE: 3 };
 const AXES = ['LX', 'LY', 'RX', 'RY'];
 
 /* How known settings are shown; anything else gets a plain number field. */
@@ -439,6 +441,7 @@ async function connect(newLink) {
   try {
     await loadAll();
   } catch (e) {
+    if (link !== newLink) return;                          /* superseded: not this one's to end */
     toast(e.message === 'no reply from the pad'
       ? 'No reply: is the pad connected (and in Steam mode, for the HID connection)?' : e.message);
     await disconnect();
@@ -447,6 +450,7 @@ async function connect(newLink) {
 
 async function disconnect(quiet) {
   stopCalPoll();
+  showCalPhase(CAL.IDLE);
   if (link) {
     const l = link;
     link = null;
@@ -460,14 +464,16 @@ async function disconnect(quiet) {
 }
 
 async function loadAll() {
+  const me = pad;                                          /* requests stay on this pad, even if superseded */
   setConn('busy', 'Reading settings…');
-  info = parseInfo(await pad.request(OP.INFO));
+  info = parseInfo(await me.request(OP.INFO));
   const list = [];
   for (let i = 0; i < info.count; i++) {
-    const p = await pad.request(OP.LIST, [i]);
+    const p = await me.request(OP.LIST, [i]);
     list.push({ key: p[0], flags: p[1], min: u16(p, 2), max: u16(p, 4), def: u16(p, 6), value: u16(p, 8), name: str(p, 10, 24) });
     setConn('busy', `Reading settings… ${i + 1} / ${info.count}`);
   }
+  if (me !== pad) throw new Error('superseded');
   settings = list;
   byName = Object.fromEntries(list.map(s => [s.name, s]));
   $('intro').classList.add('hidden');
@@ -475,6 +481,7 @@ async function loadAll() {
   $('btn-disconnect').classList.remove('hidden');
   renderAll();
   setConn('on', `${info.board} · ${link.name()}`);
+  calPoll(true);                                           /* a calibration already running on the pad: pick it up */
 }
 
 /* ---- Rendering ----------------------------------------------------------- */
@@ -709,40 +716,51 @@ function stopCalPoll() {
   if (calTimer) { clearTimeout(calTimer); calTimer = null; }
 }
 
+/* The calibration controls for a phase (CAL.*): the only place they change. */
+function showCalPhase(phase) {
+  const running = phase === CAL.REST || phase === CAL.RANGE || phase === CAL.DONE;
+  $('cal-live').classList.toggle('hidden', !running);
+  $('cal-start').disabled = running;
+  $('cal-cancel').disabled = !running;
+  $('cal-finish').disabled = !(phase === CAL.RANGE || phase === CAL.DONE);
+  return running;
+}
+
 async function calStart() {
   const mask = [...$('cal-parts').querySelectorAll('input:checked')].reduce((m, c) => m | +c.value, 0);
   if (!mask) { toast('Pick at least one part.'); return; }
+  const me = pad;
   try {
-    await pad.request(OP.CAL_START, [mask]);
-  } catch (e) { toast(e.message); return; }
-  $('cal-live').classList.remove('hidden');
-  $('cal-start').disabled = true;
-  $('cal-cancel').disabled = false;
+    await me.request(OP.CAL_START, [mask]);
+  } catch (e) { if (me === pad) toast(e.message); return; }
+  if (me !== pad) return;                                  /* disconnected meanwhile */
+  showCalPhase(CAL.REST);
   calPoll();
 }
 
-async function calPoll() {
+/* quiet: the check at connect (older firmware has no calibration ops). */
+async function calPoll(quiet) {
   stopCalPoll();
+  const me = pad;
   let p;
-  try { p = await pad.request(OP.CAL_STATUS); } catch (e) { toast(e.message); return; }
+  try { p = await me.request(OP.CAL_STATUS); } catch (e) { if (!quiet && me === pad) toast(e.message); return; }
+  if (me !== pad) return;                                  /* disconnected meanwhile */
   const phase = p[0], parts = p[1], progress = p[3], restarts = p[4];
+  if (!showCalPhase(phase)) return;
   const step = $('cal-step');
-  $('cal-finish').disabled = !(phase === 2 || phase === 3);
   const restBar = $('cal-rest');
-  restBar.classList.toggle('hidden', phase !== 1);
-  if (phase === 1) {
+  restBar.classList.toggle('hidden', phase !== CAL.REST);
+  if (phase === CAL.REST) {
     step.textContent = `Step 1: let go of the sticks and triggers and lay the pad flat, still. ${progress} %` +
       (restarts ? ` (moved: started over ${restarts}×)` : '');
     restBar.firstElementChild.style.width = `${progress}%`;
-  } else if (phase === 2) {
+  } else if (phase === CAL.RANGE) {
     step.textContent = 'Step 2: roll each stick slowly around its edge a few times, press each trigger all the way. Then Finish.';
-  } else if (phase === 3) {
-    step.textContent = 'Done measuring: Finish to store it.';
   } else {
-    step.textContent = 'Not running.';
+    step.textContent = 'Done measuring: Finish to store it.';
   }
   const ranges = [];
-  if (phase >= 2 && parts & 1) {
+  if (phase >= CAL.RANGE && parts & 1) {
     ranges.push(el('h3', {}, 'Stick travel (needs 6000 each way)'));
     for (let i = 0; i < 4; i++) {
       const o = 6 + 8 * i, now = u16(p, o), lo = u16(p, o + 2), c = u16(p, o + 4), hi = u16(p, o + 6);
@@ -756,7 +774,7 @@ async function calPoll() {
         el('span', { class: ok ? 'ok small' : 'short small' }, `−${down} / +${up}`)));
     }
   }
-  if (phase >= 2 && parts & 2) {
+  if (phase >= CAL.RANGE && parts & 2) {
     ranges.push(el('h3', {}, 'Trigger travel (needs 200)'));
     for (let i = 0; i < 2; i++) {
       const o = 38 + 6 * i, now = u16(p, o), rest = u16(p, o + 2), pressed = u16(p, o + 4);
@@ -767,11 +785,11 @@ async function calPoll() {
       ranges.push(el('div', { class: 'cal-axis' }, ['LT', 'RT'][i], bar, el('span', { class: ok ? 'ok small' : 'short small' }, `${travel}`)));
     }
   }
-  if (phase >= 2 && parts & 4) {
+  if (phase >= CAL.RANGE && parts & 4) {
     ranges.push(el('p', { class: 'small muted' }, `Gyro bias found: ${s16(p, 50)}, ${s16(p, 52)}, ${s16(p, 54)}`));
   }
   $('cal-ranges').replaceChildren(...ranges);
-  if (phase === 1 || phase === 2 || phase === 3) calTimer = setTimeout(calPoll, link?.kind === 'serial' ? 200 : 150);
+  calTimer = setTimeout(calPoll, link?.kind === 'serial' ? 200 : 150);
 }
 
 async function calFinish() {
@@ -792,10 +810,7 @@ async function calCancel() {
 
 function calEnd() {
   stopCalPoll();
-  $('cal-live').classList.add('hidden');
-  $('cal-start').disabled = false;
-  $('cal-finish').disabled = true;
-  $('cal-cancel').disabled = true;
+  showCalPhase(CAL.IDLE);
   showCalStored();
 }
 
@@ -812,6 +827,7 @@ async function maintenance(op, ask, after) {
     if (op === OP.DEFAULTS) { await loadAll(); return; }
     setTimeout(() => disconnect(), 400);
   } catch (e) {
+    if (!pad) return;                                      /* disconnected meanwhile */
     toast(e.status === 4 ? 'Not possible now: the bootloader needs the USB cable.' : e.message);
   }
 }

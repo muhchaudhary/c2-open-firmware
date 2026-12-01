@@ -106,10 +106,10 @@ static void dg_heartbeat(void *priv)
     static u16 idle_ticks;
     u8 st = dg_bt_state();
     ticks++;
-    idle_ticks = st ? 0 : idle_ticks < DG_LED_IDLE_MS / 100 ? idle_ticks + 1 : idle_ticks;
-    if (st == 2) {
+    idle_ticks = st != DG_BT_IDLE ? 0 : idle_ticks < DG_LED_IDLE_MS / 100 ? idle_ticks + 1 : idle_ticks;
+    if (st == DG_BT_PAIRING) {
         on = !on;
-    } else if (st == 1) {
+    } else if (st == DG_BT_CONNECTED) {
         on = 1;
     } else if (idle_ticks >= DG_LED_IDLE_MS / 100) {
         on = 0;                              /* no pad for a while: dark */
