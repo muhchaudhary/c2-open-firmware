@@ -1,11 +1,11 @@
 {
   "board": "c2",
-  "release": "0.3.1",
-  "commit": "caf9be132c",
+  "release": "0.3.2",
+  "commit": "d0d85ff805",
   "sdk_commit": "fdc018de81629e21e594d677cf05f87d288be0f0",
   "toolchain": "p7wxhmzj76pb4whp94nz8pbqiqclmkjw-jieli-toolchain-20260730.1",
   "image": "c2.flash.bin",
   "image_bytes": 487424,
-  "app_bytes": 226912,
-  "sha256": "750b12f870f2b05a6f07b4d5c3fee9027ed68de2130aa2297f87f214332ef9c8"
+  "app_bytes": 227328,
+  "sha256": "356ebb9ef79419664ec0cb18a474e2e80c5d19a0d063bf03a5853c2b1de9464a"
 }

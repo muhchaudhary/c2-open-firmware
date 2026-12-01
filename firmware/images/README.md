@@ -13,7 +13,7 @@ header stay on the chip (`docs/dongle.md`).
 
 | Image | Device | Release | Built from | sha256 |
 |---|---|---|---|---|
-| `C2_pad.flash.bin` | the Cyclone 2 | 0.3.1 | `caf9be132c` | `750b12f870f2b05a6f07b4d5c3fee9027ed68de2130aa2297f87f214332ef9c8` |
+| `C2_pad.flash.bin` | the Cyclone 2 | 0.3.2 | `d0d85ff805` | `356ebb9ef79419664ec0cb18a474e2e80c5d19a0d063bf03a5853c2b1de9464a` |
 | `C2_receiver.flash.bin` | the C2 receiver: its app area only | 0.3.1 | `cd993b61ae` | `a2aa95957af961f42f5ba78f215ec2b82353278fb2d698082d56f1680acab439` |
 
 Earlier releases (0.2.1 and before) were built before this repository was
@@ -45,6 +45,16 @@ What each image added, newest first; "tested" means on the pad or receiver.
 
 ### The pad (`C2_pad.flash.bin`)
 
+- **0.3.2** (2026-12-01): no more LED flash at power-off: after Home was
+  held 5 s the LEDs went dark, but the host's LED commands could still
+  light them once before the pad went off; now they stay dark until off
+  (or the charging animation). The poll's durations go by the clock, as
+  the tick's have since 0.1.0: Home held 5 s, the mode and link combos,
+  Home + Capture's tap and pairing hold, idle-off, the settings save
+  delay, the restart after a config change, Bluetooth retries and the
+  LED timings. Tested on the pad: power-off with no flash, the combos,
+  settings kept over a restart; the release image (INFO 0.3.2). The receiver
+  stays at 0.3.1 (none of its code changed).
 - **0.3.1** (2026-11-24): on the receiver link the pad reconnects by
   itself: while not connected it pages its receiver every 2 s after a
   failed page, until it connects or powers off. (A reconnect the receiver
