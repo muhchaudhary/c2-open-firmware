@@ -45,6 +45,15 @@ What each image added, newest first; "tested" means on the pad or receiver.
 
 ### The pad (`C2_pad.flash.bin`)
 
+- **0.3.2** (2026-12-01): no more LED flash at power-off: after Home was
+  held 5 s the LEDs went dark, but the host's LED commands could still
+  light them once before the pad went off; now they stay dark until off
+  (or the charging animation). The poll's durations go by the clock, as
+  the tick's have since 0.1.0: Home held 5 s, the mode and link combos,
+  Home + Capture's tap and pairing hold, idle-off, the settings save
+  delay, the restart after a config change, Bluetooth retries and the
+  LED timings. Tested on the pad: power-off with no flash. The receiver
+  stays at 0.3.1 (none of its code changed).
 - **0.3.1** (2026-11-24): on the receiver link the pad reconnects by
   itself: while not connected it pages its receiver every 2 s after a
   failed page, until it connects or powers off. (A reconnect the receiver
