@@ -1,7 +1,7 @@
 {
   "board": "dongle",
-  "release": "0.3.1",
-  "commit": "cd993b61ae",
+  "release": "0.3.2",
+  "commit": "d0d85ff805",
   "sdk_commit": "fdc018de81629e21e594d677cf05f87d288be0f0",
   "toolchain": "p7wxhmzj76pb4whp94nz8pbqiqclmkjw-jieli-toolchain-20260730.1",
   "image": "dongle.flash.bin",

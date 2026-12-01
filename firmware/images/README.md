@@ -14,7 +14,7 @@ header stay on the chip (`docs/dongle.md`).
 | Image | Device | Release | Built from | sha256 |
 |---|---|---|---|---|
 | `C2_pad.flash.bin` | the Cyclone 2 | 0.3.2 | `d0d85ff805` | `356ebb9ef79419664ec0cb18a474e2e80c5d19a0d063bf03a5853c2b1de9464a` |
-| `C2_receiver.flash.bin` | the C2 receiver: its app area only | 0.3.1 | `cd993b61ae` | `a2aa95957af961f42f5ba78f215ec2b82353278fb2d698082d56f1680acab439` |
+| `C2_receiver.flash.bin` | the C2 receiver: its app area only | 0.3.2 | `d0d85ff805` | `a2aa95957af961f42f5ba78f215ec2b82353278fb2d698082d56f1680acab439` |
 
 Earlier releases (0.2.1 and before) were built before this repository was
 published and aren't here. Building from source: `firmware/README.md`.
@@ -53,8 +53,7 @@ What each image added, newest first; "tested" means on the pad or receiver.
   Home + Capture's tap and pairing hold, idle-off, the settings save
   delay, the restart after a config change, Bluetooth retries and the
   LED timings. Tested on the pad: power-off with no flash, the combos,
-  settings kept over a restart; the release image (INFO 0.3.2). The receiver
-  stays at 0.3.1 (none of its code changed).
+  settings kept over a restart; the release image (INFO 0.3.2).
 - **0.3.1** (2026-11-24): on the receiver link the pad reconnects by
   itself: while not connected it pages its receiver every 2 s after a
   failed page, until it connects or powers off. (A reconnect the receiver
@@ -135,6 +134,9 @@ What each image added, newest first; "tested" means on the pad or receiver.
 
 ### The receiver (`C2_receiver.flash.bin`)
 
+- **0.3.2** (2026-12-01): no change: rebuilt at the 0.3.2 commit, it is
+  byte-identical to 0.3.1 (the receiver's image carries no release
+  number), so a receiver on 0.3.1 needs no flash.
 - **0.3.1** (2026-11-24): pads reconnect after being switched off. The
   receiver no longer pages its pad (that always failed authentication and
   made the pad forget the pairing); it waits for the pad's own page. Each
