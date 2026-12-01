@@ -8,7 +8,8 @@ u8 gp_led_rgb[GP_LEDS_MAX][3];
 static u8 gp_player;                    /* 0 = unassigned, 1..4 */
 static u8 gp_host_rgb[3] = {16, 16, 16};
 static u8 gp_per_led[GP_LEDS_MAX][3];
-static u8 gp_per_led_on;                /* 0 none, 1 all but the player LEDs, 2 all */
+enum { PER_LED_OFF, PER_LED_BUT_PLAYERS, PER_LED_ALL };   /* the host's per-LED colours cover ... */
+static u8 gp_per_led_on;
 static u8 gp_link_rgb[3] = {0, 0, 16};  /* lit player LEDs: the link (Bluetooth blue, USB white, receiver purple) */
 #define PROFILE_SHOW_MS     1000
 static volatile u16 gp_prof_ms;         /* showing the profile number (purple, the profile's LED) */
@@ -58,7 +59,7 @@ void gp_leds_update(void)
         if (k >= 0) {
             c = (k < player) ? gp_link_rgb : off;
         }
-        if (gp_per_led_on == 2 || (gp_per_led_on == 1 && k < 0)) {
+        if (gp_per_led_on == PER_LED_ALL || (gp_per_led_on == PER_LED_BUT_PLAYERS && k < 0)) {
             c = gp_per_led[i];
         }
         if (k >= 0 && gp_searching) {
@@ -139,14 +140,14 @@ void gp_leds_set_player(u8 player)
 void gp_leds_set_host_rgb(const u8 *rgb)
 {
     memcpy(gp_host_rgb, rgb, 3);
-    gp_per_led_on = 0;
+    gp_per_led_on = PER_LED_OFF;
     gp_leds_update();
 }
 
 void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players)
 {
     memcpy(gp_per_led, rgb8, sizeof(gp_per_led));
-    gp_per_led_on = incl_players ? 2 : 1;
+    gp_per_led_on = incl_players ? PER_LED_ALL : PER_LED_BUT_PLAYERS;
     gp_leds_update();
 }
 

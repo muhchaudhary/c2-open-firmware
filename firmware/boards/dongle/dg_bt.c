@@ -83,7 +83,7 @@ static volatile u8 dg_cfg_wait, dg_cfg_seq;
 
 void gp_log_cfg_request(const u8 *req, int len)
 {
-    if (dg_bt_state() != 1) {
+    if (dg_bt_state() != DG_BT_CONNECTED) {
         gp_log("cmd: cfg: no pad connected");
         return;
     }
@@ -283,9 +283,9 @@ static volatile u8 dg_pairing;
 static volatile u8 dg_found;                /* pairing: a pad found, dg_found_addr */
 static u8 dg_found_addr[6];
 
-u8 dg_bt_state(void)                        /* 0 idle, 1 connected, 2 pairing */
+u8 dg_bt_state(void)
 {
-    return dg_pairing ? 2 : (dg_acl && dg_hid) ? 1 : 0;
+    return dg_pairing ? DG_BT_PAIRING : (dg_acl && dg_hid) ? DG_BT_CONNECTED : DG_BT_IDLE;
 }
 
 static void dg_bt_inquiry_result(char *name, u8 name_len, u8 *addr, u32 dev_class, char rssi)

@@ -63,7 +63,8 @@ static const struct st_slot st_slots[] = {
     { GP_STORE_SETTINGS, 0x0200, 0x0600, 0x0400 },
 };
 
-static u8 st_state;                     /* 0 not yet, 1 EEPROM in use, 2 syscfg (no EEPROM) */
+enum { ST_UNKNOWN, ST_EEPROM, ST_SYSCFG };   /* st_init: UNKNOWN -> EEPROM, or SYSCFG (no usable EEPROM) */
+static u8 st_state;
 
 static u16 crc16(u16 crc, const u8 *p, int n)
 {
@@ -208,10 +209,10 @@ static int st_format(void)
 
 static void st_init(void)
 {
-    if (st_state) {
+    if (st_state != ST_UNKNOWN) {
         return;
     }
-    st_state = 2;
+    st_state = ST_SYSCFG;
     if (jl_iic_init()) {
         gp_log("store: IIC init failed: syscfg");
         return;
@@ -232,14 +233,14 @@ static void st_init(void)
     if (!ok && st_format()) {
         return;                                          /* syscfg this boot; formats again next boot */
     }
-    st_state = 1;
+    st_state = ST_EEPROM;
 }
 
 int gp_store_read(u8 id, void *buf, int len)
 {
     st_init();
     const struct st_slot *s = st_find(id);
-    if (st_state != 1 || !s) {
+    if (st_state != ST_EEPROM || !s) {
         return syscfg_read(id, buf, len);
     }
     u16 seq, n;
@@ -255,7 +256,7 @@ int gp_store_write(u8 id, const void *buf, int len)
 {
     st_init();
     const struct st_slot *s = st_find(id);
-    if (st_state != 1 || !s) {
+    if (st_state != ST_EEPROM || !s) {
         return syscfg_write(id, (void *)buf, len);
     }
     if (len > s->size - ST_REC_HDR) {
@@ -278,7 +279,7 @@ int c2_store_factory(u8 *buf, int len)
 {
     st_init();
     u16 seq, n;
-    if (st_state != 1 || !st_copy_valid(ST_ID_FACTORY, ST_FACTORY, ST_FACTORY_SLOT - ST_FACTORY, &seq, &n)) {
+    if (st_state != ST_EEPROM || !st_copy_valid(ST_ID_FACTORY, ST_FACTORY, ST_FACTORY_SLOT - ST_FACTORY, &seq, &n)) {
         return -1;
     }
     n = MIN(n, len);

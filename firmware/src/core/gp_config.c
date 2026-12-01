@@ -40,7 +40,8 @@ static volatile u8 cfg_req_len;         /* 0: none waiting */
 static volatile u8 cfg_req_serial;      /* it came over the log port: the reply goes there */
 static u8 cfg_rep[SINPUT_REPORT_LEN];
 static volatile u8 cfg_rep_ready;       /* the tick sends cfg_rep */
-static u8 cfg_after;                    /* what to do once the reply is out: 1 restart, 2 bootloader */
+enum { CFG_AFTER_NONE, CFG_AFTER_RESTART, CFG_AFTER_BOOTLOADER };
+static u8 cfg_after;                    /* what to do once the reply is out (gp_config_poll) */
 static u8 *cfg_restart_ptr;             /* a restart setting's new value, applied just before the restart */
 static u16 cfg_restart_val;
 static u16 cfg_after_ms;
@@ -171,7 +172,7 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
                 if (*val != v) {
                     cfg_restart_val = v;
                     cfg_restart_ptr = val;
-                    cfg_after = 1;
+                    cfg_after = CFG_AFTER_RESTART;
                     gp_log("config: %s = %u after a restart", d.name, v);
                 }
                 out[0] = d.key;
@@ -199,7 +200,7 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
             if ((d.flags & GP_SET_F_RESTART) && *val != d.def) {
                 cfg_restart_val = d.def;                 /* as SET: at the restart, not now */
                 cfg_restart_ptr = val;
-                cfg_after = 1;
+                cfg_after = CFG_AFTER_RESTART;
             }
         }
         gp_settings_changed();
@@ -207,13 +208,13 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
         return GP_CFG_OK;
     }
     case GP_CFG_OP_REBOOT:
-        cfg_after = 1;
+        cfg_after = CFG_AFTER_RESTART;
         return GP_CFG_OK;
     case GP_CFG_OP_BOOTLOADER:
         if (!gp_board_usb_power()) {
             return GP_CFG_ERR_STATE;                     /* the bootloader is USB only */
         }
-        cfg_after = 2;
+        cfg_after = CFG_AFTER_BOOTLOADER;
         return GP_CFG_OK;
     case GP_CFG_OP_CAL_START ... GP_CFG_OP_CAL_GET:
         return gp_cal_op(q[2], a, alen, out);
@@ -224,14 +225,14 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
 
 void gp_config_poll(void)
 {
-    if (cfg_after) {
+    if (cfg_after != CFG_AFTER_NONE) {
         /* The reply goes out first (the tick sends it within a few ms; the
          * restart waits 300 ms after so a retried one and the log make it
          * too, and 1.5 s at most). */
         cfg_after_ms += GP_POLL_MS;
         if ((!cfg_rep_ready && cfg_after_ms >= 300) || cfg_after_ms >= 1500) {   /* the reply out, or given up on */
             u8 what = cfg_after;
-            cfg_after = 0;
+            cfg_after = CFG_AFTER_NONE;
             if (cfg_restart_ptr) {
                 /* Only now, with the reply out and the restart next: no more
                  * reports first (a tick in between would send the new
@@ -242,7 +243,7 @@ void gp_config_poll(void)
                 gp_settings_changed();
             }
             gp_settings_flush();
-            if (what == 2) {
+            if (what == CFG_AFTER_BOOTLOADER) {
                 gp_log("config: entering the USB bootloader");
                 gp_board_enter_bootloader();
             }

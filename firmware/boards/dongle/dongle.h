@@ -39,7 +39,8 @@ int dg_bt_event(struct sys_event *e);
 int dg_bt_command(const char *cmd);
 void dg_bt_output(u8 id, const u8 *data, u16 len);   /* host -> pad, any context */
 void dg_bt_pair_start(void);                        /* app task */
-u8 dg_bt_state(void);                               /* 0 idle, 1 connected, 2 pairing */
+enum { DG_BT_IDLE, DG_BT_CONNECTED, DG_BT_PAIRING };
+u8 dg_bt_state(void);                               /* DG_BT_*: pairing wins over a link */
 
 /* dg_usb.c */
 int dg_usb_event(struct sys_event *e);
