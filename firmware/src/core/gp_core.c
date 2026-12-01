@@ -508,17 +508,17 @@ void gp_core_tick_stop(void)
 /* Every 60 s a short status line; hardware-wait timeouts as they happen. */
 static void gp_log_status(const char *tr, u8 connected)
 {
-    static u16 ms;
+    static u32 t0;
     static u8 hangs;
     static u32 sent, sfail;
     if (gp_hang_count != hangs) {
         gp_log("hang: a bounded hardware wait ran out (%u so far)", gp_hang_count);
         hangs = gp_hang_count;
     }
-    if ((ms += GP_POLL_MS) < 60000) {
+    if (gp_ms() - t0 < 60000) {
         return;
     }
-    ms = 0;
+    t0 = gp_ms();
     char board[96];
     board[0] = 0;
     gp_board_status(board, sizeof(board));
@@ -591,9 +591,9 @@ void gp_core_restart(const char *why)
 
 static void gp_mode_combo(void)
 {
-    static u16 held_ms;
+    static u32 held_t0;
     static s8 want_last = -1;
-    static u8 switching;
+    static u8 switching, done;
     u32 b = gp_board_buttons();
     int want = -1;
     if (b & GP_BIT(GP_BTN_GUIDE)) {
@@ -610,13 +610,15 @@ static void gp_mode_combo(void)
         }
     }
     if (want < 0 || want != want_last) {
-        held_ms = 0;
+        held_t0 = gp_ms();
+        done = 0;
         want_last = want;
         return;
     }
-    if (switching || held_ms >= MODE_HOLD_MS || (held_ms += GP_POLL_MS) < MODE_HOLD_MS) {
+    if (switching || done || gp_ms() - held_t0 < MODE_HOLD_MS) {
         return;
     }
+    done = 1;                                            /* once per hold */
     if (want == COMBO_LINK) {
         gp_settings.link = gp_bt_receiver() ? GP_LINK_BT : GP_LINK_RECEIVER;
         gp_settings_changed();
@@ -662,24 +664,30 @@ static void gp_mode_combo(void)
 #define USB_SETTLE_MS       300
 #define USB_WAIT_MS         3000
 
-static u16 usb_wait_ms, usb_down_ms;                     /* usb_wait_ms: waiting */
+static u8 usb_waiting, usb_down;
+static u32 usb_wait_t0, usb_down_t0;                     /* gp_ms(): the wait started, Bluetooth seen down */
 
 static void gp_usb_input_wait(void)
 {
-    if (!usb_wait_ms) {
+    if (!usb_waiting) {
         return;
     }
     if (!gp_usb_host_present()) {                        /* the cable went: stay on Bluetooth */
-        usb_wait_ms = 0;
+        usb_waiting = 0;
         gp_bt_suspend(0);
         return;
     }
-    usb_down_ms = gp_bt_link_up() ? 0 : usb_down_ms + GP_POLL_MS;
-    usb_wait_ms += GP_POLL_MS;
-    if (usb_down_ms < USB_SETTLE_MS && usb_wait_ms < USB_WAIT_MS) {
+    u32 now = gp_ms();
+    if (gp_bt_link_up()) {
+        usb_down = 0;
+    } else if (!usb_down) {
+        usb_down = 1;
+        usb_down_t0 = now;
+    }
+    if ((!usb_down || now - usb_down_t0 < USB_SETTLE_MS) && now - usb_wait_t0 < USB_WAIT_MS) {
         return;
     }
-    usb_wait_ms = 0;
+    usb_waiting = 0;
     gp_usb_set_input(1);
     if (!gp_usb_input_on()) {                            /* refused (the log alone): back to Bluetooth */
         gp_bt_suspend(0);
@@ -688,27 +696,37 @@ static void gp_usb_input_wait(void)
 
 static void gp_home_capture(void)
 {
-    static u16 held_ms;
+    static u32 held_t0;
+    static u8 held, paired;
     const u32 combo = GP_BIT(GP_BTN_GUIDE) | GP_BIT(GP_BTN_CAPTURE);
     gp_usb_input_wait();
+    u32 now = gp_ms();
     if ((gp_board_buttons() & combo) == combo) {
-        if (held_ms < PAIR_HOLD_MS && (held_ms += GP_POLL_MS) >= PAIR_HOLD_MS) {
+        if (!held) {
+            held = 1;
+            paired = 0;
+            held_t0 = now;
+        }
+        if (!paired && now - held_t0 >= PAIR_HOLD_MS) {
+            paired = 1;
             gp_bt_pairing_start();
         }
         return;
     }
-    if (held_ms >= TAP_MIN_MS && held_ms < PAIR_HOLD_MS && gp_usb_host_present() && !usb_wait_ms) {
+    u32 held_ms = held ? now - held_t0 : 0;
+    held = 0;
+    if (held_ms >= TAP_MIN_MS && held_ms < PAIR_HOLD_MS && gp_usb_host_present() && !usb_waiting) {
         if (!gp_usb_input_on() && (gp_settings.mode == GP_MODE_DS4 || gp_settings.mode == GP_MODE_SWITCH) &&
             gp_bt_link_up()) {
             gp_log("usb: Bluetooth down first (DS4, Switch: one address)");
             gp_bt_suspend(1);
-            usb_wait_ms = GP_POLL_MS;
-            usb_down_ms = 0;
+            usb_waiting = 1;
+            usb_wait_t0 = gp_ms();
+            usb_down = 0;
         } else {
             gp_usb_set_input(!gp_usb_input_on());
         }
     }
-    held_ms = 0;
 }
 
 static void gp_poll(void *priv)

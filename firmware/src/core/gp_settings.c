@@ -59,7 +59,7 @@ static const struct fixed fixed[] = {
 
 struct gp_settings gp_settings;
 static volatile u8 gp_dirty;
-static volatile u16 gp_dirty_ms;
+static volatile u32 gp_dirty_t0;      /* gp_ms() of the last change */
 
 int gp_settings_count(void)
 {
@@ -202,14 +202,13 @@ static void gp_settings_save(void)
 
 void gp_settings_changed(void)
 {
+    gp_dirty_t0 = gp_ms();                               /* before the flag: the poll reads the flag first */
     gp_dirty = 1;
-    gp_dirty_ms = 0;
 }
 
 void gp_settings_poll(void)
 {
-    if (gp_dirty && (gp_dirty_ms += GP_POLL_MS) >= GP_SAVE_DELAY_MS) {
-        gp_dirty_ms = 0;
+    if (gp_dirty && gp_ms() - gp_dirty_t0 >= GP_SAVE_DELAY_MS) {
         gp_settings_save();
     }
 }

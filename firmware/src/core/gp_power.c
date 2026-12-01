@@ -90,20 +90,30 @@ int gp_power_off_pending(void)
 
 void gp_power_off_step(void)
 {
-    static u16 ms, down_ms;
-    static u8 done;
+    static u32 t0, again_t0, down_t0;
+    static u8 started, down, done;
     if (done) {
         return;
     }
-    ms += GP_POLL_MS;
+    u32 now = gp_ms();
+    if (!started) {
+        started = 1;
+        t0 = again_t0 = now;
+    }
+    u32 ms = now - t0;
     u8 link = gp_bt_link_up();
-    if (link && ms % 200 == 0 && ms < OFF_DISCONNECT_MS) {
+    if (link && now - again_t0 >= 200 && ms < OFF_DISCONNECT_MS) {
+        again_t0 = now;
         gp_bt_disconnect();                              /* again, in case it was dropped */
     }
     if (!link || ms >= OFF_DISCONNECT_MS) {
         /* A second after the link is down before going off (the 0xFF
          * wake-ups came from going off with the link still up). */
-        if ((down_ms += GP_POLL_MS) >= OFF_SETTLE_MS) {
+        if (!down) {
+            down = 1;
+            down_t0 = now;
+        }
+        if (now - down_t0 >= OFF_SETTLE_MS) {
             done = 1;
             gp_bt_scan_off();
             gp_power_shutdown();
@@ -128,22 +138,24 @@ int gp_power_home_held(void)
 
 void gp_power_poll(u8 connected, u8 wired)
 {
-    static u32 idle_ms, home_ms;
-    static u8 was_connected;
+    static u32 idle_t0, home_t0, released_t0;
+    static u8 started, was_connected, home_down, released;
+    u32 now = gp_ms();
     u32 buttons = gp_board_buttons();
     int pairing = gp_bt_pairing();
-    if (connected != was_connected || gp_idle_restart) {
-        idle_ms = 0;                                     /* each state starts its own count */
+    if (!started || connected != was_connected || gp_idle_restart) {
+        idle_t0 = now;                                   /* each state starts its own count */
+        started = 1;
         was_connected = connected;
         gp_idle_restart = 0;
     }
     if (buttons || gp_active || wired) {
         gp_active = 0;
         if (connected) {
-            idle_ms = 0;                                 /* only a connected pad stays on for input */
+            idle_t0 = now;                               /* only a connected pad stays on for input */
         }
     }
-    idle_ms += GP_POLL_MS;
+    u32 idle_ms = now - idle_t0;
     if (connected && gp_settings.idle_off_min && idle_ms >= gp_settings.idle_off_min * 60000u) {
         gp_power_off("idle");
     } else if (!connected && pairing && idle_ms >= GP_PAIR_OFF_S * 1000u) {
@@ -156,16 +168,22 @@ void gp_power_poll(u8 connected, u8 wired)
      * back up (the wake-up pin saw the press). */
     int home = (buttons & GP_BIT(GP_BTN_GUIDE)) != 0;
     if (buttons == GP_BIT(GP_BTN_GUIDE)) {               /* Home alone: not a combo (pairing, modes) */
-        home_ms += GP_POLL_MS;
-        if (home_ms >= GP_HOME_OFF_MS && !gp_off_on_release) {
+        if (!home_down) {
+            home_down = 1;
+            home_t0 = now;
+        }
+        if (now - home_t0 >= GP_HOME_OFF_MS && !gp_off_on_release) {
             gp_off_on_release = 1;
             gp_leds_dark();
         }
     } else {
-        home_ms = 0;
+        home_down = 0;
         if (gp_off_on_release && !home) {
-            static u16 released_ms;
-            if ((released_ms += GP_POLL_MS) >= 300) {    /* let Home's release bounce settle */
+            if (!released) {
+                released = 1;
+                released_t0 = now;
+            }
+            if (now - released_t0 >= 300) {              /* let Home's release bounce settle */
                 gp_power_off("Home held");
             }
         }

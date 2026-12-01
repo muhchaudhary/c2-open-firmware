@@ -642,17 +642,21 @@ void gp_bt_suspend(int on)
 
 static void gp_bt_hid_retry(u8 connected)
 {
-    static u16 ms;
-    static u8 tries;
+    static u32 t0;
+    static u8 waiting, tries;
     if (connected || !gp_acl_up) {
-        ms = 0;
+        waiting = 0;
         tries = 0;
         return;
     }
-    if ((ms += GP_POLL_MS) < HID_RETRY_MS) {
+    if (!waiting) {
+        waiting = 1;
+        t0 = gp_ms();
+    }
+    if (gp_ms() - t0 < HID_RETRY_MS) {
         return;
     }
-    ms = 0;
+    t0 = gp_ms();
     if (tries < HID_RETRIES) {
         tries++;
         gp_log("ACL without HID: HID connect, try %d", tries);
@@ -751,20 +755,26 @@ void gp_bt_pairing_start(void)
 
 static void gp_bt_receiver_page(u8 connected)
 {
-    static u16 idle_ms;
+    static u32 idle_t0;
+    static u8 idle;                                      /* idle_t0 runs: no page out */
     if (!gp_bt_receiver() || connected || gp_bt_link_up() || gp_pairing_on || gp_power_off_pending()) {
-        idle_ms = 0;
+        idle = 0;
         return;
     }
     u32 since = gp_rx_page_since;
     if (since && jiffies_msec() - since < RECEIVER_PAGE_STUCK_MS) {
+        idle = 0;
         return;                                          /* a page is out: its result first */
     }
     gp_rx_page_since = 0;
-    if ((idle_ms += GP_POLL_MS) < RECEIVER_PAGE_MS) {
+    if (!idle) {
+        idle = 1;
+        idle_t0 = gp_ms();
+    }
+    if (gp_ms() - idle_t0 < RECEIVER_PAGE_MS) {
         return;
     }
-    idle_ms = 0;
+    idle = 0;
     if (bt_connect_phone_back_start()) {                 /* 0: no bond (not paired yet) */
         gp_rx_page_since = jiffies_msec() | 1;
     }
@@ -774,9 +784,15 @@ void gp_bt_poll(u8 connected)
 {
     static u8 was_connected;
     if (gp_suspended) {
-        static u16 ms;
-        if (gp_acl_up && (ms += GP_POLL_MS) >= 1000) {
-            ms = 0;
+        static u32 t0;
+        static u8 up;
+        if (!gp_acl_up) {
+            up = 0;
+        } else if (!up) {
+            up = 1;
+            t0 = gp_ms();
+        } else if (gp_ms() - t0 >= 1000) {
+            t0 = gp_ms();
             gp_bt_disconnect();                          /* a host got in anyway */
         }
         return;
