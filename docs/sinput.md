@@ -128,8 +128,8 @@ The values come from `gp_board_info.sinput` (`boards/c2/gamepad_c2.c`).
 | `03 01 02 La Lb Ra Rb` | haptics type 2: left amplitude → the big motor, right → the small one (other types ignored) |
 | `03 02` | features request: the reply goes out on the next free tick |
 | `03 03 n` | player number 1..4 (0: unassigned, shown as 1) on the player LEDs |
-| `03 04 R G B` | one colour on Home and the grips |
-| `03 80 R0 G0 B0 … R7 G7 B7 F` | ours: a colour per slot 0..7 (§1), then a flag. `F` ≠ 0: the player LEDs show the host's colours too; `F` = 0: they keep the player number |
+| `03 04 R G B` | one colour on Home and the grips (unless the LED settings keep it off them: `docs/config-protocol.md`) |
+| `03 80 R0 G0 B0 … R7 G7 B7 F` | ours: a colour per slot 0..7 (§1), then a flag. `F` ≠ 0: the player LEDs show the host's colours too; `F` = 0: they keep the player number. Not on Home with `home_led_source` = mode, nor on the grips with `grip_led_override` (`docs/config-protocol.md`) |
 | `03 C0 …` | the configuration protocol (`docs/config-protocol.md`) |
 | `03 8E` | through the C2 receiver only: a timed ping (`tools/c2lat.py`) |
 

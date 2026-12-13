@@ -60,7 +60,7 @@ const struct gp_board_info gp_board_info = {
     /* 8 slots: 0 Home, 1-4 players (top to bottom), 5 left grip, 6 right
      * grip, 7 the charging dock's LED (through the dock's contacts; stock's
      * charging animation lights it in the fade-out, frame offset +21) */
-    .leds = { .count = 8, .home = 0, .player = { 1, 2, 3, 4 }, .dock = 7 },
+    .leds = { .count = 8, .home = 0, .player = { 1, 2, 3, 4 }, .grip = { 5, 6 }, .dock = 7 },
     .motors = c2_motors,
 };
 

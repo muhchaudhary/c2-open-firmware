@@ -9,7 +9,7 @@ static void table_consistent(void)
 {
     struct gp_setting_desc d, e;
     int n = gp_settings_count();
-    CHECK_EQ(n, 13 + 2 * GP_MAP_N);
+    CHECK_EQ(n, 35 + 2 * GP_MAP_N);
     for (int i = 0; i < n; i++) {
         CHECK(gp_settings_desc(i, &d));
         CHECK(d.min <= d.def && d.def <= d.max);         /* the default is in range */
@@ -35,6 +35,16 @@ static void stable_keys(void)
     CHECK(gp_settings_find(1, &d) && !strcmp(d.name, "rumble_level"));
     CHECK(gp_settings_find(2, &d) && !strcmp(d.name, "mode") && (d.flags & GP_SET_F_RESTART));
     CHECK(gp_settings_find(5, &d) && !strcmp(d.name, "link"));
+    CHECK(gp_settings_find(6, &d) && !strcmp(d.name, "home_led_level") && d.def == 6);
+    CHECK(gp_settings_find(7, &d) && !strcmp(d.name, "grip_leds_host_only") && d.def == 0);
+    CHECK(gp_settings_find(8, &d) && !strcmp(d.name, "home_led_source") && d.def == GP_HOME_HOST);
+    CHECK(gp_settings_find(9, &d) && !strcmp(d.name, "grip_led_override") && d.def == 0);
+    CHECK(gp_settings_find(10, &d) && !strcmp(d.name, "grip_left_r") && d.max == 255);
+    CHECK(gp_settings_find(15, &d) && !strcmp(d.name, "grip_right_b"));
+    CHECK(gp_settings_ptr(15, 0) == &gp_settings.grip_rgb[1][2]);
+    CHECK(gp_settings_find(0x80, &d) && !strcmp(d.name, "mode_steam_r") && d.def == 255);
+    CHECK(gp_settings_find(0x8B, &d) && !strcmp(d.name, "mode_switch_b") && d.def == 16);
+    CHECK(gp_settings_ptr(0x83 + 1, 0) == &gp_settings.mode_rgb[GP_MODE_XBOX][1]);
     CHECK(gp_settings_find(0x10, &d) && !strcmp(d.name, "stick_deadzone") && d.def == 4);
     CHECK(gp_settings_find(0x40, &d) && !strcmp(d.name, "map_a"));
     CHECK(gp_settings_find(0x40 + GP_MAP_N - 1, &d) && !strcmp(d.name, "map_capture"));
@@ -59,6 +69,9 @@ static void defaults(void)
     CHECK_EQ(gp_settings.mode, GP_MODE_STEAM);
     CHECK_EQ(gp_settings.idle_off_min, 10);
     CHECK_EQ(gp_settings.link, GP_LINK_BT);
+    CHECK_EQ(gp_settings.home_led_level, 6);
+    CHECK_EQ(gp_settings.grip_leds_host_only, 0);
+    CHECK_EQ(gp_settings.home_led_source, GP_HOME_HOST);
     for (int p = 0; p < GP_PROFILES; p++) {
         CHECK_EQ(gp_settings.prof[p].stick_deadzone, 4);
         for (int i = 0; i < GP_MAP_N; i++) {
@@ -171,6 +184,9 @@ static void shorter_record_loads_new_fields_as_defaults(void)
     gp_settings_load();
     CHECK_EQ(gp_settings.rumble_level, 2);
     CHECK_EQ(gp_settings.link, GP_LINK_BT);
+    CHECK_EQ(gp_settings.home_led_level, 6);
+    CHECK_EQ(gp_settings.grip_leds_host_only, 0);
+    CHECK_EQ(gp_settings.home_led_source, GP_HOME_HOST);
 }
 
 static void old_versions(void)

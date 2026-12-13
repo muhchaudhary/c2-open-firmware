@@ -547,23 +547,6 @@ static void gp_mode_restart(void *priv)
     cpu_reset();
 }
 
-/* Home's colour follows the mode, stock's where stock has the mode: Steam
- * yellow (stock's HID / Android), Xbox green, DS4 blue, Switch red. On red the low-battery warning (a red flash) wouldn't show:
- * there Home goes dark for the flash instead. */
-static void gp_core_mode_colour(void)
-{
-    static const u8 yellow[3] = { 16, 9, 0 };          /* stock's HID / Android mode */
-    static const u8 green[3] = { 2, 16, 2 };            /* Xbox green, #107C10 at the LEDs' usual level */
-    static const u8 blue[3] = { 0, 5, 16 };             /* PlayStation blue, #0070D1 */
-    static const u8 red[3] = { 16, 0, 1 };              /* Nintendo red, #E60012 */
-    static const u8 dark[3] = { 0, 0, 0 };
-    int m = gp_settings.mode;
-    gp_leds_set_mode_colour(m == GP_MODE_XBOX ? green : m == GP_MODE_DS4 ? blue : m == GP_MODE_SWITCH ? red : yellow);
-    if (m == GP_MODE_SWITCH) {
-        gp_leds_set_lowbat_rgb(dark);
-    }
-}
-
 static const char *gp_mode_name(int mode)
 {
     return mode == GP_MODE_XBOX ? "Xbox" : mode == GP_MODE_DS4 ? "DS4" : mode == GP_MODE_SWITCH ? "Switch" : "Steam";
@@ -634,7 +617,7 @@ static void gp_mode_combo(void)
     gp_settings_changed();
     if (gp_bt_receiver() && gp_transport() != &gp_usb_transport) {
         gp_log("mode: %s (receiver link: no restart)", gp_mode_name(want));
-        gp_core_mode_colour();
+        gp_leds_mode_changed();                          /* Home's colour: the new mode's (gp_settings.mode_rgb) */
         gp_leds_update();
         gp_core_link_hello();                            /* the hello carries the mode to the receiver */
         return;
@@ -768,6 +751,8 @@ static void gp_poll(void *priv)
         gp_log("hid (%s): %s", gp_tr->name, connected ? "connected" : "disconnected");
         if (connected) {
             gp_leds_update();                            /* a host connected: back to its colours */
+        } else {
+            gp_leds_host_gone();                         /* the next host's colour, not this one's */
         }
         was_connected = connected;
     }
@@ -796,13 +781,13 @@ static void gp_poll(void *priv)
 
 void gp_core_start(void)
 {
-    gp_core_mode_colour();
     gp_board_start();
     gp_cal_load();                                       /* stored calibration, once the drivers are up */
     gp_rumble_init();
     if (!gp_bt_start()) {
         static const u8 red[3] = { 32, 0, 0 };           /* Home red: reports can't go out */
-        gp_leds_set_host_rgb(red);
+        gp_leds_set_error_colour(red);
+        gp_leds_update();
     }
     gp_core_tick_start();
     sys_timer_add(NULL, gp_poll, GP_POLL_MS);

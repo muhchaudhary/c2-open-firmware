@@ -103,6 +103,7 @@ struct gp_led_layout {
     u8 count;
     u8 home;                    /* the Home / status LED */
     u8 player[4];               /* player 1..4 indicators, top to bottom */
+    u8 grip[2];                 /* the left and right grip lights */
     u8 dock;                    /* the charging dock's LED (the chain runs on through the dock's
                                  * contacts), GP_LED_NONE if there is none */
 };

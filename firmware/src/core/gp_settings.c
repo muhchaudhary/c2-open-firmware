@@ -12,9 +12,12 @@
 
 /* ---- Keys (stable: clients store them) --------------------------------------
  * 1..: global; 0x10..: per-profile tuning; 0x40 + i: map of button i;
- * 0x60 + i: turbo of button i. */
+ * 0x60 + i: turbo of button i; 0x80..: the modes' colours (global). */
 enum {
     K_RUMBLE_LEVEL = 1, K_MODE = 2, K_IDLE_OFF_MIN = 3, K_PROFILE = 4, K_LINK = 5,
+    K_HOME_LEDS = 6, K_GRIP_HOST_ONLY = 7, K_HOME_SOURCE = 8, K_GRIP_OVERRIDE = 9,
+    K_GRIP_RGB = 10,                    /* 10..15: left R G B, right R G B */
+    K_MODE_RGB = 0x80,                  /* 0x80 + 3 * mode + k: the modes' colours, R G B */
     K_STICK_DZ = 0x10, K_STICK_OUTER, K_STICK_ANTI, K_STICK_CURVE,
     K_TRIG_DZ, K_TRIG_OUTER, K_HAIR, K_TURBO_RATE,
     K_MAP = 0x40, K_TURBO = 0x60,
@@ -46,6 +49,29 @@ static const struct fixed fixed[] = {
     { K_IDLE_OFF_MIN, 0, 0, GP_IDLE_OFF_MAX, 10, G(idle_off_min), "idle_off_min" },
     { K_PROFILE, 0, 0, GP_PROFILES - 1, 0, G(profile), "profile" },
     { K_LINK, GP_SET_F_RESTART, 0, GP_LINK_RECEIVER, GP_LINK_BT, G(link), "link" },
+    { K_HOME_LEDS, 0, 0, 100, 6, G(home_led_level), "home_led_level" },
+    { K_GRIP_HOST_ONLY, 0, 0, 1, 0, G(grip_leds_host_only), "grip_leds_host_only" },
+    { K_HOME_SOURCE, 0, 0, GP_HOME_HOST, GP_HOME_HOST, G(home_led_source), "home_led_source" },
+    { K_GRIP_OVERRIDE, 0, 0, 1, 0, G(grip_led_override), "grip_led_override" },
+    { K_GRIP_RGB + 0, 0, 0, 255, 255, G(grip_rgb[0][0]), "grip_left_r" },
+    { K_GRIP_RGB + 1, 0, 0, 255, 0, G(grip_rgb[0][1]), "grip_left_g" },
+    { K_GRIP_RGB + 2, 0, 0, 255, 128, G(grip_rgb[0][2]), "grip_left_b" },
+    { K_GRIP_RGB + 3, 0, 0, 255, 255, G(grip_rgb[1][0]), "grip_right_r" },
+    { K_GRIP_RGB + 4, 0, 0, 255, 0, G(grip_rgb[1][1]), "grip_right_g" },
+    { K_GRIP_RGB + 5, 0, 0, 255, 128, G(grip_rgb[1][2]), "grip_right_b" },
+    /* Home in each mode, stock's colours where stock has the mode (at
+     * home_led_level's 6 %, the 16-of-255 level they were defined at):
+     * Steam yellow (stock's HID / Android), Xbox green (#107C10), DS4 blue
+     * (PlayStation's #0070D1), Switch red (Nintendo's #E60012). */
+#define MODE_RGB(m, name, r, g, b) \
+    { K_MODE_RGB + 3 * (m), 0, 0, 255, r, G(mode_rgb[m][0]), "mode_" name "_r" }, \
+    { K_MODE_RGB + 3 * (m) + 1, 0, 0, 255, g, G(mode_rgb[m][1]), "mode_" name "_g" }, \
+    { K_MODE_RGB + 3 * (m) + 2, 0, 0, 255, b, G(mode_rgb[m][2]), "mode_" name "_b" }
+    MODE_RGB(GP_MODE_STEAM, "steam", 255, 144, 0),
+    MODE_RGB(GP_MODE_XBOX, "xbox", 32, 255, 32),
+    MODE_RGB(GP_MODE_DS4, "ds4", 0, 80, 255),
+    MODE_RGB(GP_MODE_SWITCH, "switch", 255, 0, 16),
+#undef MODE_RGB
     { K_STICK_DZ, GP_SET_F_PROFILE, 0, 50, 4, P(stick_deadzone), "stick_deadzone" },
     { K_STICK_OUTER, GP_SET_F_PROFILE, 0, 30, 0, P(stick_outer), "stick_outer" },
     { K_STICK_ANTI, GP_SET_F_PROFILE, 0, 50, 0, P(stick_anti_deadzone), "stick_anti_deadzone" },

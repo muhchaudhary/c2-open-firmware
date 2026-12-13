@@ -185,6 +185,9 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
                 gp_log("config: %s = %u", d.name, v);
                 if (d.key == GP_CFG_KEY_PROFILE) {
                     gp_leds_show_profile();
+                } else if ((d.key >= GP_CFG_KEY_LEDS_FIRST && d.key <= GP_CFG_KEY_LEDS_LAST) ||
+                           (d.key >= GP_CFG_KEY_MODE_RGB_FIRST && d.key <= GP_CFG_KEY_MODE_RGB_LAST)) {
+                    gp_leds_update();                    /* the LEDs as set, now */
                 }
             }
         }
@@ -204,6 +207,7 @@ static u8 cfg_answer(const u8 *q, int len, u8 *out)
             }
         }
         gp_settings_changed();
+        gp_leds_update();                                /* the LED settings back to their defaults */
         gp_log("config: defaults");
         return GP_CFG_OK;
     }

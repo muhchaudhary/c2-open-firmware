@@ -54,6 +54,10 @@ enum {
 
 /* Setting keys and flags: gp_settings.c's table (LIST describes them). */
 #define GP_CFG_KEY_PROFILE  4
+#define GP_CFG_KEY_LEDS_FIRST 6 /* the LED settings (6 .. 15): the LEDs follow at once */
+#define GP_CFG_KEY_LEDS_LAST 15
+#define GP_CFG_KEY_MODE_RGB_FIRST 0x80  /* the modes' colours (0x80 .. 0x8B): the LEDs follow too */
+#define GP_CFG_KEY_MODE_RGB_LAST 0x8B
 
 void gp_config_request(const u8 *c, int size);  /* any context: the request after the report ID */
 void gp_config_poll(void);                      /* every GP_POLL_MS: answers a waiting request */

@@ -95,6 +95,28 @@ canvas.plot { width: 240px; height: 240px; border: 1px solid var(--line); border
 #log { height: 360px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px;
   font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
 .hidden { display: none !important; }
+/* LEDs tab: the pad drawn (after tools/c2led-ui.py) beside its controls */
+.leds { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr); gap: 20px; align-items: start; }
+#pad-canvas { width: 100%; aspect-ratio: 932 / 633; display: block; }
+.led-ctl h3 { margin-top: 0; }
+.led-ctl section { padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 12px; transition: border-color .2s; }
+.led-ctl section.sel { border-color: var(--accent); }
+.led-ctl .help { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; border-right: 1px solid var(--line); padding: 6px 11px; font-size: 14px; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.slider-row { display: grid; grid-template-columns: 84px 1fr 46px; gap: 10px; align-items: center; margin-top: 10px; }
+.slider-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+input.grad { -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; margin: 0; }
+input.grad::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.45); }
+input.grad::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.45); }
+input.grad.hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 1px solid var(--line); }
+.swatch:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--accent); }
+input[type=color] { width: 40px; height: 28px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+@media (max-width: 760px) { .leds { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
   .setting { grid-template-columns: 1fr auto; }
   .setting > :nth-child(2) { grid-column: 1 / -1; order: 3; }
@@ -134,6 +156,7 @@ canvas.plot { width: 240px; height: 240px; border: 1px solid var(--line); border
       <button data-tab="general" class="active">General</button>
       <button data-tab="profile">Profile</button>
       <button data-tab="buttons">Buttons</button>
+      <button data-tab="leds" id="tab-leds-btn" class="hidden">LEDs</button>
       <button data-tab="cal">Calibration</button>
       <button data-tab="device">Device</button>
       <button data-tab="log" id="tab-log-btn" class="hidden">Log</button>
@@ -169,6 +192,15 @@ canvas.plot { width: 240px; height: 240px; border: 1px solid var(--line); border
         <thead><tr><th>Button</th><th>Sends</th><th>Turbo</th></tr></thead>
         <tbody id="buttons-body"></tbody>
       </table>
+    </section>
+
+    <section class="panel tab hidden" id="tab-leds">
+      <h2>LEDs</h2>
+      <p class="muted small">Click Home or a grip light to pick it. Changes go to the pad as you make them and are saved on it.</p>
+      <div class="leds">
+        <canvas id="pad-canvas" width="932" height="633"></canvas>
+        <div class="led-ctl" id="led-ctl"></div>
+      </div>
     </section>
 
     <section class="panel tab hidden" id="tab-cal">
@@ -450,6 +482,7 @@ async function connect(newLink) {
 
 async function disconnect(quiet) {
   stopCalPoll();
+  ledMode = null;                                          /* the next pad's mode first */
   showCalPhase(CAL.IDLE);
   if (link) {
     const l = link;
@@ -558,7 +591,7 @@ function settingRow(s) {
 }
 
 function renderGeneral() {
-  const rows = settings.filter(s => !(s.flags & F_PROFILE) && s.name !== 'profile').map(settingRow);
+  const rows = settings.filter(s => !(s.flags & F_PROFILE) && s.name !== 'profile' && !LED_SETTING.test(s.name)).map(settingRow);
   $('tab-general').replaceChildren(el('h2', {}, 'General'), ...rows);
 }
 
@@ -609,6 +642,7 @@ function renderAll() {
   renderGeneral();
   renderProfile();
   renderButtons();
+  renderLeds();
   showCalStored();
 }
 
@@ -675,6 +709,583 @@ function drawPlots(live, liveName) {
   plot($('stick-plot'), x => stickOut(x, p));
   plot($('trigger-plot'), x => triggerOut(x, p));
 }
+
+/* ---- LEDs: the pad drawn, its LED settings beside it ----------------------
+ * The drawing is tools/c2led-ui.py's (the C2 as GameSir Connect shows it, 884
+ * x 585 design units; shapes for the left half, mirrored about x = PCX). The
+ * settings (docs/config-protocol.md, keys 6..15) are sent as they change:
+ * one SET at a time, the newest value of each (a slider drag coalesces). */
+const LED_SETTING = /^(home_led_|grip_|mode_(steam|xbox|ds4|switch)_)/;
+const MODE_RGB = { 0: [16, 9, 0], 1: [2, 16, 2], 2: [0, 5, 16], 3: [16, 0, 1] };   /* firmware without mode_* settings: 16 = stock's level */
+const MODE_KEYS = ['steam', 'xbox', 'ds4', 'switch'];                                  /* enum gp_mode: the settings' names */
+const PRESETS = ['#ff0000', '#ff4000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff00ff', '#ffffff', '#000000'];
+const PW = 884, PH = 585, PCX = 441.5, PPAD = 24;
+const BODY_RGB = [0.176, 0.176, 0.176], DARK = [0.047, 0.047, 0.047], GREY = [0.235, 0.247, 0.259], INK = [0.03, 0.03, 0.03];
+const ACCENT = [0.49, 0.49, 1.0];
+const BODY_L = [[PCX, 432], [289, 432], [271, 435], [258, 438], [244, 445], [230, 457], [202, 484],
+  [154, 534], [129, 560], [112, 575], [100, 581], [88, 583], [70, 579], [54, 571],
+  [41, 565], [27, 556], [18, 548], [11, 539], [5, 527], [1, 510], [0, 488], [2, 444],
+  [7, 409], [13, 380], [26, 330], [42, 278], [61, 222], [87, 151], [113, 85], [126, 72],
+  [140, 63], [160, 54], [200, 40], [230, 33], [260, 29], [300, 26], [346, 24], [PCX, 23]];
+const BUMPER_L = [[113, 85], [124, 72], [132, 67], [138, 50], [154, 34], [162, 17], [177, 10],
+  [196, 5], [222, 4], [253, 1], [294, 1], [317, 24], [260, 29], [200, 40], [140, 63]];
+const BAR_L = [[93, 238], [82, 262], [75, 290], [75, 318], [84, 338], [101, 354], [128, 370], [162, 389], [196, 409]];
+const HOME_XY = [PCX, 90], PLAYER_Y = [228, 250, 272, 294];
+const LS = [218, 163], RS = [551, 307], DPAD = [326, 312];
+const FACE = [[[661, 117], 'Y'], [[603, 173], 'X'], [[720, 173], 'B'], [[661, 231], 'A']];
+
+const mx = p => [2 * PCX - p[0], p[1]];
+const side = (pts, s) => s === 'left' ? pts : pts.map(mx);
+function catmull(pts, n = 10, closed = false) {
+  const P = closed ? pts.concat(pts.slice(0, 3)) : [pts[0], ...pts, pts[pts.length - 1]];
+  const out = [];
+  for (let i = 0; i < P.length - 3; i++) {
+    const [p0, p1, p2, p3] = P.slice(i, i + 4);
+    for (let k = 0; k < n; k++) {
+      const t = k / n, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+        + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+    }
+  }
+  if (!closed) out.push(pts[pts.length - 1]);
+  return out;
+}
+const PBODY = catmull(BODY_L.concat(BODY_L.slice(1, -1).reverse().map(mx)), 10, true);
+const PBAR = { left: catmull(BAR_L, 8), right: catmull(side(BAR_L, 'right'), 8) };
+
+/* Closed outline of a thick line along pts (half-width r, round ends). */
+function outline(pts, r) {
+  const L = [], R = [];
+  pts.forEach(([x, y], i) => {
+    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l * r, ny = dx / l * r;
+    L.push([x + nx, y + ny]);
+    R.push([x - nx, y - ny]);
+  });
+  const cap = (c, a, b, start) => {
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]) + (start ? Math.PI : 0);
+    return [1, 2, 3, 4, 5, 6, 7].map(k => [c[0] + r * Math.cos(t + Math.PI / 2 - Math.PI * k / 8),
+                                           c[1] + r * Math.sin(t + Math.PI / 2 - Math.PI * k / 8)]);
+  };
+  const n = pts.length;
+  return L.concat(cap(pts[n - 1], pts[n - 2], pts[n - 1], false), R.reverse(), cap(pts[0], pts[0], pts[1], true));
+}
+function distTo(pts, x, y) {
+  let best = 1e9;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) || 1)));
+    best = Math.min(best, Math.hypot(x - x1 - t * dx, y - y1 - t * dy));
+  }
+  return best;
+}
+const lerp = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+const lighten = (c, k = 0.35) => lerp(c, [1, 1, 1], k);
+const css = (c, a = 1) => `rgba(${c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(',')},${a})`;
+
+function path(c, pts, close = true) {
+  c.beginPath();
+  c.moveTo(...pts[0]);
+  for (const p of pts.slice(1)) c.lineTo(...p);
+  if (close) c.closePath();
+}
+function circle(c, x, y, r, rgb) {
+  c.beginPath();
+  c.arc(x, y, r, 0, 2 * Math.PI);
+  if (rgb) { c.fillStyle = css(rgb); c.fill(); }
+}
+function rrect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  c.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  c.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  c.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+  c.closePath();
+}
+function pill(c, x, y, w, h, angle = 0) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  rrect(c, -w / 2, -h / 2, w, h, h / 2);
+  c.restore();
+}
+function radial(c, x, y, r0, r1, stops) {
+  const g = c.createRadialGradient(x, y, r0, x, y, r1);
+  for (const [off, rgb, a] of stops) g.addColorStop(off, css(rgb, a));
+  return g;
+}
+function text(c, x, y, s, size, rgb, bold = false, family = 'system-ui, sans-serif') {
+  c.font = `${bold ? 'bold ' : ''}${size}px ${family}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = css(rgb);
+  c.fillText(s, x, y);
+}
+
+/* ---- What the LEDs show, from the settings (as core/gp_leds.c) ----------- */
+const ledPending = new Map();
+let ledBusy = false, ledSel = 'both', ledMode = null, padXf = [0, 0, 1], padHover = null;
+const lv = n => ledPending.has(n) ? ledPending.get(n) : (byName[n]?.value ?? 0);
+const gripNames = s => ['r', 'g', 'b'].map(k => `grip_${s}_${k}`);
+const gripRgb = s => gripNames(s).map(lv);
+/* LED value (0..255) to a screen colour: LEDs look brighter than their value. */
+const shown = rgb => rgb.map(v => Math.pow(Math.max(0, Math.min(255, v)) / 255, 0.45));
+const modeNames = m => ['r', 'g', 'b'].map(k => `mode_${MODE_KEYS[m]}_${k}`);
+const haveModeRgb = () => !!byName.mode_steam_r;
+const modeRgb = m => haveModeRgb() ? modeNames(m).map(lv) : (MODE_RGB[m] || MODE_RGB[0]).map(v => Math.min(255, v * 16));
+/* Home as the pad shows it in mode m (default: the one being edited, else the pad's). */
+function homeLed(m = ledMode ?? info?.mode ?? 0) {
+  const level = lv('home_led_level');
+  return modeRgb(m).map(v => Math.min(255, Math.floor((v * level + 50) / 100)));
+}
+function gripSource() {
+  return lv('grip_led_override') ? 'own' : lv('grip_leds_host_only') ? 'host' : 'hosthome';
+}
+function ledColours() {
+  const home = homeLed();
+  const grip = s => gripSource() === 'own' ? gripRgb(s) : gripSource() === 'hosthome' ? home : [0, 0, 0];
+  return { home: shown(home), left: shown(grip('left')), right: shown(grip('right')) };
+}
+
+function ledSet(vals) {
+  for (const [n, v] of Object.entries(vals)) if (byName[n]) ledPending.set(n, v);
+  padDraw();
+  if (!ledBusy) ledFlush();
+}
+async function ledFlush() {
+  ledBusy = true;
+  const me = pad;
+  try {
+    while (ledPending.size && me && me === pad) {
+      const [n, v] = ledPending.entries().next().value;
+      const s = byName[n];
+      if (s.value !== v) {
+        const r = await me.request(OP.SET, [s.key, v & 0xFF, v >> 8], { allow: [6] });
+        s.value = u16(r.payload || r, 1);
+      }
+      if (ledPending.get(n) === v) ledPending.delete(n);   /* else a newer value: send that next */
+    }
+  } catch (e) {
+    if (me === pad) { toast(`LEDs: ${e.message}`); ledPending.clear(); renderLeds(); }
+  }
+  ledBusy = false;
+}
+
+/* ---- The drawing ---------------------------------------------------------- */
+function padDraw() {
+  const cv = $('pad-canvas');
+  if (!cv || !cv.clientWidth || !pad) return;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const s = Math.min(w / (PW + 2 * PPAD), h / (PH + 2 * PPAD));
+  const ox = (w - PW * s) / 2, oy = (h - PH * s) / 2;
+  padXf = [ox, oy, s];
+  c.translate(ox, oy);
+  c.scale(s, s);
+  c.lineJoin = 'round';
+  const col = ledColours();
+
+  for (const sd of ['left', 'right']) {                    /* bumpers */
+    path(c, side(BUMPER_L, sd));
+    const g = c.createLinearGradient(0, 0, 0, 80);
+    g.addColorStop(0, css([0.30, 0.31, 0.33]));
+    g.addColorStop(1, css(GREY));
+    c.fillStyle = g;
+    c.fill();
+    c.strokeStyle = css(INK);
+    c.lineWidth = 1.2;
+    c.stroke();
+  }
+  path(c, PBODY);                                          /* body */
+  const g = c.createLinearGradient(0, 20, 0, 585);
+  g.addColorStop(0, css([0.20, 0.20, 0.205]));
+  g.addColorStop(0.6, css(BODY_RGB));
+  g.addColorStop(1, css([0.15, 0.15, 0.155]));
+  c.fillStyle = g;
+  c.fill();
+  c.strokeStyle = css(INK);
+  c.lineWidth = 1.5;
+  c.stroke();
+
+  c.save();
+  path(c, PBODY);
+  c.clip();
+  drawSeams(c);
+  for (const sd of ['left', 'right']) drawBar(c, sd, col[sd]);
+  c.restore();
+
+  drawSticks(c);
+  drawDpad(c);
+  for (const [[x, y], letter] of FACE) {
+    circle(c, x, y, 30, [0.06, 0.06, 0.065]);
+    c.strokeStyle = css([0.02, 0.02, 0.02]);
+    c.lineWidth = 1.5;
+    c.stroke();
+    text(c, x, y, letter, 34, [0.6, 0.61, 0.63], false, '"DejaVu Sans Condensed", system-ui, sans-serif');
+  }
+  drawCentre(c);
+  drawHome(c, col.home);
+  drawSelection(c);
+}
+
+function drawSeams(c) {
+  c.strokeStyle = css(INK);
+  c.fillStyle = css(INK);
+  c.lineWidth = 1.3;
+  for (const sd of ['left', 'right']) {
+    for (const line of [[[346, 24], [404, 74]], [[286, 48], [372, 152], [420, 152]],
+                        [[374, 160], [331, 238]], [[118, 190], [88, 290]]]) {
+      path(c, side(line, sd), false);
+      c.stroke();
+    }
+    path(c, side([[372, 150], [396, 150], [393, 157], [376, 157]], sd));
+    c.fill();
+  }
+  c.beginPath();                                           /* the band across the bottom, the badge */
+  c.moveTo(200, 414);
+  c.bezierCurveTo(250, 408, 300, 406, 360, 406);
+  c.lineTo(523, 406);
+  c.bezierCurveTo(583, 406, 633, 408, 683, 414);
+  c.strokeStyle = 'rgba(0,0,0,.6)';
+  c.stroke();
+  c.strokeStyle = css(INK);
+  path(c, [[286, 426], [366, 426], [378, 410], [505, 410], [517, 426], [597, 426]], false);
+  c.stroke();
+  text(c, PCX, 420, 'GAMESIR', 20, INK, true);
+}
+
+function drawBar(c, sd, col) {
+  const lit = Math.max(...col) > 0.02, pts = PBAR[sd], n = pts.length - 1;
+  const passes = lit ? [[30, 0.22], [20, 0.5], [11, 1.0]] : [[11, 0]];
+  c.lineCap = 'round';
+  for (const [width, k] of passes) {
+    c.lineWidth = width;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      let fade = Math.min(1, t / 0.2, (1 - t) / 0.2);
+      fade = fade * fade * (3 - 2 * fade);
+      const core = width < 12 ? lighten(col, 0.25) : col;
+      c.strokeStyle = css(lit ? lerp(BODY_RGB, core, k * fade) : lerp(BODY_RGB, [0.11, 0.11, 0.11], fade));
+      c.beginPath();
+      c.moveTo(...pts[i]);
+      c.lineTo(...pts[i + 1]);
+      c.stroke();
+    }
+  }
+  c.lineCap = 'butt';
+}
+
+function ticks(c, x, y, r, a0, a1) {
+  const rad = a => a * Math.PI / 180;
+  c.strokeStyle = css(INK);
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.arc(x, y, r, rad(a0), rad(a1));
+  c.stroke();
+  for (let a = a0; a <= a1; a += Math.trunc((a1 - a0) / 4)) {
+    const ca = Math.cos(rad(a)), sa = Math.sin(rad(a));
+    c.beginPath();
+    c.moveTo(x + r * ca, y + r * sa);
+    c.lineTo(x + (r - 7) * ca, y + (r - 7) * sa);
+    c.stroke();
+  }
+}
+
+function drawSticks(c) {
+  for (const [[x, y], arc] of [[LS, [-95, 2]], [RS, [-50, 50]]]) {
+    circle(c, x, y, 68);
+    c.strokeStyle = 'rgba(0,0,0,.35)';
+    c.lineWidth = 1.2;
+    c.stroke();
+    circle(c, x, y, 58, [0.075, 0.075, 0.08]);
+    c.beginPath();
+    c.arc(x, y, 50, 0, 2 * Math.PI);
+    const g = c.createRadialGradient(x - 12, y - 14, 4, x - 12, y - 14, 56);
+    g.addColorStop(0, css([0.10, 0.10, 0.11]));
+    g.addColorStop(1, css([0.04, 0.04, 0.045]));
+    c.fillStyle = g;
+    c.fill();
+    for (const r of [33, 37]) {
+      circle(c, x, y, r);
+      c.strokeStyle = 'rgba(255,255,255,.07)';
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+    ticks(c, x, y, 82, ...arc);
+  }
+}
+
+function drawDpad(c) {
+  const [x, y] = DPAD;
+  circle(c, x, y, 69, [0.13, 0.13, 0.135]);
+  c.save();                                                /* hatching around the cross */
+  circle(c, x, y, 66);
+  c.clip();
+  c.strokeStyle = 'rgba(0,0,0,.75)';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  for (let k = -140; k <= 140; k += 7) {
+    c.moveTo(x + k - 80, y - 80);
+    c.lineTo(x + k + 80, y + 80);
+  }
+  c.stroke();
+  c.restore();
+  c.fillStyle = css(INK);
+  rrect(c, x - 28, y - 69, 56, 138, 10); c.fill();
+  rrect(c, x - 69, y - 28, 138, 56, 10); c.fill();
+  c.fillStyle = css(GREY);
+  rrect(c, x - 25, y - 66, 50, 132, 8); c.fill();
+  rrect(c, x - 66, y - 25, 132, 50, 8); c.fill();
+  ticks(c, x, y, 82, 100, 176);
+}
+
+function drawCentre(c) {
+  const darkPill = () => {
+    c.fillStyle = css(DARK);
+    c.fill();
+    c.strokeStyle = css(INK);
+    c.lineWidth = 1.5;
+    c.stroke();
+  };
+  for (const [sd, ang] of [['left', 0.95], ['right', -0.95]]) {   /* View / Menu */
+    const [px, py] = side([[321, 100]], sd)[0];
+    pill(c, px, py, 46, 26, ang);
+    darkPill();
+    const [gx, gy] = side([[331, 132]], sd)[0];
+    text(c, gx, gy, sd === 'left' ? '−' : '+', 22, [0.3, 0.3, 0.31]);
+  }
+  pill(c, PCX, 160, 48, 24);                               /* Share */
+  darkPill();
+  c.strokeStyle = css([0.27, 0.28, 0.29]);                 /* the capture glyph */
+  rrect(c, PCX - 8, 181, 16, 15, 2);
+  c.lineWidth = 1.6;
+  c.stroke();
+  circle(c, PCX, 188.5, 3.5, [0.27, 0.28, 0.29]);
+  /* Player lights: player 1 in the link's colour (they show the host's
+   * player number; not settings). */
+  const link = info?.usb ? [1, 1, 1] : [0.2, 0.35, 1];
+  PLAYER_Y.forEach((y, i) => {
+    const on = i === 0;
+    if (on) {
+      c.fillStyle = radial(c, PCX, y, 2, 16, [[0, link, 0.55], [1, link, 0]]);
+      circle(c, PCX, y, 16);
+      c.fill();
+    }
+    c.fillStyle = css(on ? link : [0.1, 0.1, 0.1]);
+    rrect(c, PCX - 8, y - 2.5, 16, 5, 2.5);
+    c.fill();
+  });
+  pill(c, PCX, 373, 48, 26);                               /* M */
+  darkPill();
+  text(c, PCX, 373, 'M', 16, [0.4, 0.41, 0.42]);
+}
+
+function drawHome(c, col) {
+  const [x, y] = HOME_XY, lit = Math.max(...col) > 0.02;
+  if (lit) {
+    c.fillStyle = radial(c, x, y, 26, 58, [[0, col, 0.55], [1, col, 0]]);
+    circle(c, x, y, 58);
+    c.fill();
+  }
+  circle(c, x, y, 35, [0.02, 0.02, 0.02]);
+  circle(c, x, y, 29);
+  c.strokeStyle = css(lit ? lighten(col, 0.15) : [0.12, 0.12, 0.12]);
+  c.lineWidth = 4.5;
+  c.stroke();
+  circle(c, x, y, 25, [0.06, 0.06, 0.065]);
+  c.beginPath();                                           /* the "G" mark */
+  c.arc(x, y, 11, 25 * Math.PI / 180, 330 * Math.PI / 180);
+  c.lineTo(x + 11, y);
+  c.lineTo(x + 2, y);
+  c.strokeStyle = css([0.5, 0.51, 0.53]);
+  c.lineWidth = 3.5;
+  c.stroke();
+}
+
+function drawSelection(c) {
+  c.lineWidth = 2.5;
+  for (const slot of ['home', 'left', 'right']) {
+    const on = slot === ledSel || (ledSel === 'both' && slot !== 'home' && gripSource() === 'own');
+    if (!on && padHover !== slot) continue;
+    c.setLineDash(on ? [7, 5] : []);
+    c.strokeStyle = css(ACCENT, on ? 0.95 : 0.5);
+    if (slot === 'home') circle(c, HOME_XY[0], HOME_XY[1], 44);
+    else path(c, outline(PBAR[slot], 24));
+    c.stroke();
+  }
+  c.setLineDash([]);
+}
+
+function padHit(ev) {
+  const r = $('pad-canvas').getBoundingClientRect(), [ox, oy, s] = padXf;
+  const x = (ev.clientX - r.left - ox) / s, y = (ev.clientY - r.top - oy) / s;
+  if (Math.hypot(x - HOME_XY[0], y - HOME_XY[1]) <= 40) return 'home';
+  for (const sd of ['left', 'right']) if (distTo(PBAR[sd], x, y) <= 30) return sd;
+  return null;
+}
+
+/* ---- The controls ---------------------------------------------------------- */
+function seg(opts, cur, pick) {
+  return el('div', { class: 'seg' }, opts.map(([v, label]) =>
+    el('button', { class: v === cur ? 'on' : '', onclick: () => pick(v) }, label)));
+}
+
+function hsv2rgb(h, s, v) {
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255));
+}
+function rgb2hsv([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, max ? d / max : 0, max];
+}
+const hex = rgb => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+
+function sliderRow(label, input, val) {
+  return el('div', { class: 'slider-row' }, el('span', {}, label), input, el('span', { class: 'val' }, val));
+}
+
+/* A colour editor: hue / saturation / brightness, swatches and a picker,
+ * starting from get() and calling send(rgb) as it changes. */
+function colourEditor(get, send) {
+  const [h0, s0, v0] = rgb2hsv(get());
+  const mk = (max, v, cls) => el('input', { type: 'range', class: `grad ${cls}`, min: 0, max, value: Math.round(v) });
+  const hue = mk(360, h0, 'hue'), sat = mk(100, s0 * 100, 'sat'), val = mk(100, v0 * 100, 'val');
+  const vals = [el('span', { class: 'val' }), el('span', { class: 'val' }), el('span', { class: 'val' })];
+  const picker = el('input', { type: 'color', title: 'Any colour' });
+  const paint = () => {
+    const h = +hue.value, s = +sat.value / 100;
+    sat.style.background = `linear-gradient(to right, ${hex(hsv2rgb(h, 0, 1))}, ${hex(hsv2rgb(h, 1, 1))})`;
+    val.style.background = `linear-gradient(to right, #000, ${hex(hsv2rgb(h, s, 1))})`;
+    vals[0].textContent = `${hue.value}°`;
+    vals[1].textContent = `${sat.value} %`;
+    vals[2].textContent = `${val.value} %`;
+    picker.value = hex(hsv2rgb(h, s, +val.value / 100));
+  };
+  const setAll = rgb => {
+    const [h, s, v] = rgb2hsv(rgb);
+    if (s && v) hue.value = Math.round(h);
+    if (v) sat.value = Math.round(s * 100);
+    val.value = Math.round(v * 100);
+    paint();
+    send(rgb);
+  };
+  const fromHex = h => h.slice(1).match(/../g).map(x => parseInt(x, 16));
+  for (const r of [hue, sat, val]) r.addEventListener('input', () => { paint(); send(hsv2rgb(+hue.value, +sat.value / 100, +val.value / 100)); });
+  picker.addEventListener('input', () => setAll(fromHex(picker.value)));
+  paint();
+  const ed = [
+    el('div', { class: 'slider-row' }, el('span', {}, 'Hue'), hue, vals[0]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Saturation'), sat, vals[1]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), val, vals[2]),
+    el('div', { class: 'swatches' }, PRESETS.map(p => el('button', {
+      class: 'swatch', style: `background:${p}`, title: p === '#000000' ? 'Off' : p, onclick: () => setAll(fromHex(p)),
+    })), picker),
+  ];
+  ed.setAll = setAll;
+  return ed;
+}
+
+function renderLeds() {
+  const have = !!byName.home_led_level;
+  $('tab-leds-btn').classList.toggle('hidden', !have);
+  if (!have) return;
+  const active = info?.mode ?? 0, modeName = m => (MODES[m] ?? 'the mode').replace(/ \(.*/, '');
+
+  /* Home */
+  const src = lv('home_led_source');
+  const lvl = el('input', { type: 'range', min: 0, max: 100, value: lv('home_led_level') });
+  const lvlVal = el('span', { class: 'val' }, '');
+  const showLvl = v => { lvlVal.textContent = v ? `${v} %` : 'off'; };
+  showLvl(+lvl.value);
+  lvl.addEventListener('input', () => { showLvl(+lvl.value); ledSet({ home_led_level: +lvl.value }); });
+  const home = el('section', { class: ledSel === 'home' ? 'sel' : '', id: 'led-home' },
+    el('h3', {}, 'Home button'),
+    seg([[1, "Host's colour"], [0, "Mode's colour"]], src, v => { ledSet({ home_led_source: v }); renderLeds(); }),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), lvl, lvlVal),
+    el('p', { class: 'help' }, (src
+      ? "The host's colour (Steam's) as it sends it; the mode's colour until then, and while it reconnects. "
+      : `Always the input mode's colour (now ${modeName(active)}), so the mode shows. `) +
+      "Brightness is the mode's colour's (6 % is stock's); off also hides the breathing and the pairing flash."));
+
+  /* The modes' colours (firmware with mode_* settings) */
+  if (haveModeRgb()) {
+    const m = ledMode ?? active;
+    const ed = colourEditor(() => modeRgb(m), rgb => {
+      const v = {};
+      modeNames(m).forEach((n, i) => { v[n] = rgb[i]; });
+      ledSet(v);
+    });
+    const stock = modeNames(m).map(n => byName[n].def);
+    home.append(
+      el('h3', { style: 'margin-top:16px' }, 'Mode colours'),
+      seg(MODE_KEYS.map((_, i) => [i, modeName(i) + (i === active ? ' ●' : '')]), m, v => {
+        ledSel = 'home';
+        ledMode = v;
+        renderLeds();
+      }),
+      ...ed,
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        el('button', { onclick: () => ed.setAll(stock) }, `${modeName(m)}: stock colour`)),
+      el('p', { class: 'help' }, `Home's colour in each input mode, at full: the brightness above scales it. ● is the pad's mode now` +
+        (m !== active ? `; the drawing shows ${modeName(m)}'s, the pad ${modeName(active)}'s.` : '.') +
+        ' A red mode colour turns the low-battery flash dark instead of red.'));
+  }
+
+  /* Grips */
+  const gs = gripSource();
+  const grips = el('section', { class: ledSel !== 'home' ? 'sel' : '' },
+    el('h3', {}, 'Grip lights'),
+    seg([['hosthome', 'Host, Home first'], ['host', 'Host only'], ['own', 'Own colour']], gs, v => {
+      ledSet(v === 'own' ? { grip_led_override: 1 } : { grip_led_override: 0, grip_leds_host_only: v === 'host' ? 1 : 0 });
+      if (v === 'own' && ledSel === 'home') ledSel = 'both';
+      renderLeds();
+    }));
+  if (gs === 'own') {
+    if (ledSel === 'home') ledSel = 'both';
+    const targets = ledSel === 'both' ? ['left', 'right'] : [ledSel];
+    const ed = colourEditor(() => gripRgb(targets[0]), rgb => {
+      const v = {};
+      for (const t of targets) gripNames(t).forEach((n, i) => { v[n] = rgb[i]; });
+      ledSet(v);
+    });
+    grips.append(
+      el('div', { style: 'margin-top:12px' },
+        seg([['both', 'Both'], ['left', 'Left'], ['right', 'Right']], ledSel, v => { ledSel = v; renderLeds(); })),
+      ...ed,
+      el('p', { class: 'help' }, "These colours whatever the host sends (Steam's included). The dock's light follows the left grip."));
+  } else {
+    grips.append(el('p', { class: 'help' }, gs === 'host'
+      ? "The host's colour (Steam's) as it sends it; dark until it does, and again after it disconnects. Xbox and Switch modes send none: dark there."
+      : "The host's colour (Steam's) as it sends it; Home's colour until it does."));
+  }
+  $('led-ctl').replaceChildren(home, grips);
+  padDraw();
+}
+
+(() => {
+  const cv = $('pad-canvas');
+  cv.addEventListener('click', ev => {
+    const hit = padHit(ev);
+    if (!hit) return;
+    ledSel = hit === 'home' ? 'home' : ledSel === hit ? 'both' : hit;   /* a grip again: both */
+    renderLeds();
+  });
+  cv.addEventListener('mousemove', ev => {
+    const hit = padHit(ev);
+    if (hit !== padHover) { padHover = hit; cv.style.cursor = hit ? 'pointer' : ''; padDraw(); }
+  });
+  cv.addEventListener('mouseleave', () => { padHover = null; padDraw(); });
+})();
 
 /* ---- Calibration --------------------------------------------------------- */
 const partNames = m => Object.entries(CAL_PARTS).filter(([b]) => m & b).map(([, n]) => n).join(', ') || 'none';
@@ -870,6 +1481,7 @@ $('tabs').addEventListener('click', e => {
   for (const b of $('tabs').querySelectorAll('button')) b.classList.toggle('active', b === t);
   for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('hidden', s.id !== `tab-${t.dataset.tab}`);
   if (t.dataset.tab === 'cal' && pad) showCalStored();
+  if (t.dataset.tab === 'leds') padDraw();
 });
 $('cal-start').addEventListener('click', calStart);
 $('cal-finish').addEventListener('click', calFinish);
@@ -906,6 +1518,7 @@ $('log-clear').addEventListener('click', () => $('log').replaceChildren());
     }
   } catch (_) {}
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (pad) drawPlots(); });
+  new ResizeObserver(() => padDraw()).observe($('pad-canvas'));
 })();
 </script>
 </body>

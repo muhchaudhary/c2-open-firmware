@@ -16,6 +16,7 @@
 #define GP_SETTINGS_H
 
 #include "typedef.h"
+#include "gamepad.h"                    /* GP_MODE_LAST */
 
 #define GP_PROFILES         4
 #define GP_MAP_N            18          /* remappable buttons (gp_map_buttons) */
@@ -42,7 +43,14 @@ struct gp_settings {
     u8 profile;                         /* the active profile, 0 .. GP_PROFILES - 1 */
     struct gp_profile prof[GP_PROFILES];
     u8 link;                            /* enum gp_link (appended: older saves load it as the default) */
+    u8 home_led_level;                  /* Home in the mode's colour: % of full (6: stock's level), 0 = off (appended) */
+    u8 grip_leds_host_only;             /* 1: the grips dark until the host sends a colour, 0: Home's until then (appended) */
+    u8 home_led_source;                 /* enum gp_home_src: Home in the host's colour as it comes (default), or the mode's */
+    u8 grip_led_override;               /* 1: the grips in grip_rgb, whatever the host sends */
+    u8 grip_rgb[2][3];                  /* left, right: R G B 0..255 (grip_led_override) */
+    u8 mode_rgb[GP_MODE_LAST + 1][3];   /* per enum gp_mode: Home's colour, R G B 0..255 at full (home_led_level) */
 };
+enum gp_home_src { GP_HOME_MODE, GP_HOME_HOST };
 extern struct gp_settings gp_settings;
 #define GP_ACTIVE_PROFILE   (gp_settings.prof[gp_settings.profile])
 

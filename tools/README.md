@@ -8,8 +8,9 @@ script's `--help` (or its header) has the details.
 ## Configuration
 
 - **`c2cfg.html`**: the configurator in the browser (Chrome or Edge):
-  settings, profiles with response plots, button remap and turbo,
-  calibration, device info, the debug log. Connects over WebHID in Steam
+  settings, profiles with response plots, button remap and turbo, the
+  LEDs (Home and the grips, on a drawing of the pad), calibration, device
+  info, the debug log. Connects over WebHID in Steam
   mode (Bluetooth, USB, the receiver) or WebSerial over the debug log port
   in any mode. Open the file, or serve it:
   `python3 -m http.server -d tools 8765` → `localhost:8765/c2cfg.html`.

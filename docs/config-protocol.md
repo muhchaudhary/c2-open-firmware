@@ -136,6 +136,13 @@ them, and the player LEDs show the number (purple) for a second.
 | 3 | `idle_off_min` | 0..60 | 10 | connected and idle: off after this many minutes, 0 never |
 | 4 | `profile` | 0..3 | 0 | the active profile |
 | 5 | `link` | 0..1 | 0 | 0 Bluetooth, 1 the C2 receiver (its own Bluetooth identity and pairings); restarts (also Home + M held 3 s) |
+| 6 | `home_led_level` | 0..100 % | 6 | Home in the mode's colour: its brightness (6: stock's level); 0 off, the breathing and the pairing flash too |
+| 7 | `grip_leds_host_only` | 0..1 | 0 | before the host sends a colour: 0 the grip LEDs (and the dock's) in Home's colour, 1 dark. The host's colour is forgotten when it disconnects |
+| 8 | `home_led_source` | 0..1 | 1 | Home while connected: 1 the host's colour as it sends it (the mode's until then), 0 always the mode's. The breathing and the pairing flash are the mode's either way |
+| 9 | `grip_led_override` | 0..1 | 0 | 1: the grips in their own colours (10..15), whatever the host sends; the dock follows the left grip |
+| 10..12 | `grip_left_r` `_g` `_b` | 0..255 | 255, 0, 128 | the left grip's own colour |
+| 13..15 | `grip_right_r` `_g` `_b` | 0..255 | 255, 0, 128 | the right grip's own colour |
+| `0x80` + 3 m .. + 2 | `mode_<m>_r` `_g` `_b` | 0..255 | see below | Home's colour in mode m (0 steam, 1 xbox, 2 ds4, 3 switch), at full: `home_led_level` scales it. Defaults: steam 255 144 0, xbox 32 255 32, ds4 0 80 255, switch 255 0 16 (stock's). On a red one the low-battery flash is dark instead of red |
 | `0x10` | `stick_deadzone` | 0..50 % | 4 | per profile: inner dead zone, radial |
 | `0x11` | `stick_outer` | 0..30 % | 0 | full output this far before the edge |
 | `0x12` | `stick_anti_deadzone` | 0..50 % | 0 | output starts here past the dead zone (for games with their own) |
@@ -146,6 +153,9 @@ them, and the player LEDs show the number (purple) for a second.
 | `0x17` | `turbo_rate` | 1..30 | 10 | presses per second for turbo buttons |
 | `0x40` + i | `map_<button>` | 0..18 | i | the button the host gets for button i (18: none) |
 | `0x60` + i | `turbo_<button>` | 0..1 | 0 | button i in turbo |
+
+The LED settings (6..15, `0x80`..`0x8B`) take effect at once; `tools/c2cfg.html` shows
+them on a drawing of the pad (its LEDs tab).
 
 Buttons, by index: 0 a, 1 b, 2 x, 3 y, 4 up, 5 down, 6 left, 7 right,
 8 l3, 9 r3, 10 lb, 11 rb, 12 paddle_l, 13 paddle_r, 14 start, 15 back,
